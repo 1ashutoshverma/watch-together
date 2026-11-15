@@ -218,7 +218,7 @@ export function createSources({ socket, onShare, canShare, actions, history, cur
     input.addEventListener("input", () => {
       clearTimeout(timer);
       const q = input.value.trim();
-      timer = setTimeout(() => (q.length >= 2 ? load(`/api/yt/search?q=${encodeURIComponent(q)}`, `Results for “${q}”`) : !q && showDefault()), 600);
+      timer = setTimeout(() => (q.length >= 3 ? load(`/api/yt/search?q=${encodeURIComponent(q)}`, `Results for “${q}”`) : !q && showDefault()), 1200);
     });
     show(node);
     showDefault();

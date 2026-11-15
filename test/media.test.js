@@ -66,7 +66,11 @@ test("cookieHeader and friendlyError", () => {
   assert.match(friendlyError("ERROR: [generic] Unsupported URL: x"), /isn't supported/);
   assert.match(friendlyError("This video is DRM protected"), /DRM/);
   assert.match(friendlyError("ERROR: [generic] x: Unable to download webpage: HTTP Error 404: Not Found"), /not found/);
-  assert.match(friendlyError("Sign in to confirm you're not a bot. Use --cookies-from-browser"), /login/);
+  const bot = friendlyError("ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies");
+  assert.match(bot, /not a bot/);
+  assert.match(bot, /YTDLP_COOKIES_BROWSER=chrome/);
+  assert.match(bot, /few hours/);
+  assert.match(friendlyError("This video is age-restricted. Sign in to confirm your age"), /needs a login/);
 });
 
 test("loadFile: mkv becomes HLS, h264 mp4 served direct, bad link errors", async () => {

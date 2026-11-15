@@ -21,7 +21,7 @@ function createServer(config) {
   const room = createRoom();
   const manager = createMediaManager({ cookiesBrowser: config.cookiesBrowser });
   const chatMedia = createChatMedia({ giphyKey: config.giphyKey });
-  const youtube = createYouTube();
+  const youtube = createYouTube({ cookiesBrowser: config.cookiesBrowser });
 
   app.use((req, res, next) => {
     res.set({ "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" });

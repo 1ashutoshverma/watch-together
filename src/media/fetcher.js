@@ -115,6 +115,8 @@ function friendlyError(text) {
   const t = String(text || "");
   if (/drm/i.test(t)) return "This video is DRM-protected (like Netflix/Hotstar). Use the Netflix & other apps mode instead.";
   if (/unsupported url/i.test(t)) return "This site isn't supported for links. Try Share tab from a laptop.";
+  if (/not a bot/i.test(t))
+    return "YouTube is asking this Mac to prove it's not a bot (too many requests from this internet connection). It usually clears in a few hours. To fix it now: sign in to YouTube in Chrome on this Mac, add YTDLP_COOKIES_BROWSER=chrome to .env, and restart.";
   if (/sign in|log ?in|login required|--cookies|confirm your age|age[- ]restricted|members only|premium/i.test(t))
     return "This video needs a login. Set YTDLP_COOKIES_BROWSER=chrome in .env and log in to the site in Chrome.";
   if (/http error 404|not found|unavailable|private video|has been removed/i.test(t)) return "Video not found or unavailable.";

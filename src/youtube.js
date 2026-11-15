@@ -50,8 +50,8 @@ function toItems(json, excludeId) {
 
 function runJson(args, timeoutMs = 30000) {
   return new Promise((resolve, reject) => {
-    execFile("yt-dlp", args, { maxBuffer: 32 * 1024 * 1024, timeout: timeoutMs }, (err, stdout) => {
-      if (err) return reject(err);
+    execFile("yt-dlp", args, { maxBuffer: 32 * 1024 * 1024, timeout: timeoutMs }, (err, stdout, stderr) => {
+      if (err) return reject(Object.assign(err, { stderr: String(stderr || "") }));
       try {
         resolve(JSON.parse(stdout));
       } catch (e) {
@@ -61,7 +61,10 @@ function runJson(args, timeoutMs = 30000) {
   });
 }
 
-function createYouTube({ run = runJson, fetchImpl = globalThis.fetch } = {}) {
+const BOT_MSG = "YouTube is asking this Mac to prove it's not a bot. It usually clears in a few hours, or set YTDLP_COOKIES_BROWSER=chrome in .env (signed in to YouTube in Chrome) and restart.";
+
+function createYouTube({ run = runJson, fetchImpl = globalThis.fetch, cookiesBrowser = "" } = {}) {
+  const cookieArgs = cookiesBrowser ? ["--cookies-from-browser", cookiesBrowser] : [];
   const upNextCache = new Map(); // id -> items
   const thumbs = new Map(); // id -> Buffer
   let thumbsSize = 0;
@@ -69,7 +72,7 @@ function createYouTube({ run = runJson, fetchImpl = globalThis.fetch } = {}) {
   async function search(q, limit = 20) {
     const query = String(q || "").trim().slice(0, 120);
     if (!query) return [];
-    return toItems(await run(["-J", "--flat-playlist", "--no-warnings", "--", `ytsearch${limit}:${query}`]));
+    return toItems(await run(["-J", "--flat-playlist", "--no-warnings", ...cookieArgs, "--", `ytsearch${limit}:${query}`]));
   }
 
   // YouTube's own autoplay "Mix" for a video; falls back to a search on the title.
@@ -79,11 +82,11 @@ function createYouTube({ run = runJson, fetchImpl = globalThis.fetch } = {}) {
     let items = [];
     try {
       const mix = `https://www.youtube.com/watch?v=${id}&list=RD${id}&start_radio=1`;
-      items = toItems(await run(["-J", "--flat-playlist", "--yes-playlist", "--playlist-end", "26", "--no-warnings", "--", mix]), id);
+      items = toItems(await run(["-J", "--flat-playlist", "--yes-playlist", "--playlist-end", "26", "--no-warnings", ...cookieArgs, "--", mix]), id);
     } catch {}
     if (items.length < 3 && title) {
       try {
-        items = toItems(await run(["-J", "--flat-playlist", "--no-warnings", "--", `ytsearch15:${String(title).slice(0, 100)}`]), id);
+        items = toItems(await run(["-J", "--flat-playlist", "--no-warnings", ...cookieArgs, "--", `ytsearch15:${String(title).slice(0, 100)}`]), id);
       } catch {}
     }
     items = items.slice(0, 25);
@@ -111,8 +114,8 @@ function createYouTube({ run = runJson, fetchImpl = globalThis.fetch } = {}) {
   router.get("/api/yt/search", async (req, res) => {
     try {
       res.json({ items: await search(req.query.q) });
-    } catch {
-      res.status(502).json({ error: "YouTube search didn't work. Try again, or run brew upgrade yt-dlp." });
+    } catch (e) {
+      res.status(502).json({ error: /not a bot/i.test(e.stderr || "") ? BOT_MSG : "YouTube search didn't work. Try again, or run brew upgrade yt-dlp." });
     }
   });
   router.get("/api/yt/upnext/:id", async (req, res) => {
