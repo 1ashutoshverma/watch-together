@@ -7,7 +7,7 @@ const temp = require("./src/media/temp");
 
 const config = loadConfig();
 temp.wipeAll();
-const { server, manager } = createServer(config);
+const { server, manager, cookies } = createServer(config);
 const children = [];
 
 function shutdown() {
@@ -27,6 +27,8 @@ process.on("uncaughtException", (e) => console.error("Error:", e.message));
 server.listen(config.port, "127.0.0.1", () => {
   console.log(`\n  Watch Together running on http://localhost:${config.port}`);
   console.log(`  Library folder: ${config.mediaDir}`);
+  if (cookies.current()) console.log(`  YouTube: using browser login ${cookies.current()}`);
+  else if (!config.cookiesBrowser) console.log("  YouTube: no browser login set (add YTDLP_COOKIES_BROWSER=chrome to .env if YouTube asks you to sign in)");
   console.log(config.generatedPassword ? `  Room password (random, set ROOM_PASSWORD in .env to fix it): ${config.password}` : "  Room password: from ROOM_PASSWORD");
 
   if (process.platform === "darwin") {

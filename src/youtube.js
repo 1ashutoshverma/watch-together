@@ -63,8 +63,7 @@ function runJson(args, timeoutMs = 30000) {
 
 const BOT_MSG = "YouTube is asking this Mac to prove it's not a bot. It usually clears in a few hours, or set YTDLP_COOKIES_BROWSER=chrome in .env (signed in to YouTube in Chrome) and restart.";
 
-function createYouTube({ run = runJson, fetchImpl = globalThis.fetch, cookiesBrowser = "" } = {}) {
-  const cookieArgs = cookiesBrowser ? ["--cookies-from-browser", cookiesBrowser] : [];
+function createYouTube({ run = runJson, fetchImpl = globalThis.fetch, cookieArgs = () => [] } = {}) {
   const upNextCache = new Map(); // id -> items
   const thumbs = new Map(); // id -> Buffer
   let thumbsSize = 0;
@@ -72,7 +71,7 @@ function createYouTube({ run = runJson, fetchImpl = globalThis.fetch, cookiesBro
   async function search(q, limit = 20) {
     const query = String(q || "").trim().slice(0, 120);
     if (!query) return [];
-    return toItems(await run(["-J", "--flat-playlist", "--no-warnings", ...cookieArgs, "--", `ytsearch${limit}:${query}`]));
+    return toItems(await run(["-J", "--flat-playlist", "--no-warnings", ...cookieArgs(), "--", `ytsearch${limit}:${query}`]));
   }
 
   // YouTube's own autoplay "Mix" for a video; falls back to a search on the title.
@@ -82,11 +81,11 @@ function createYouTube({ run = runJson, fetchImpl = globalThis.fetch, cookiesBro
     let items = [];
     try {
       const mix = `https://www.youtube.com/watch?v=${id}&list=RD${id}&start_radio=1`;
-      items = toItems(await run(["-J", "--flat-playlist", "--yes-playlist", "--playlist-end", "26", "--no-warnings", ...cookieArgs, "--", mix]), id);
+      items = toItems(await run(["-J", "--flat-playlist", "--yes-playlist", "--playlist-end", "26", "--no-warnings", ...cookieArgs(), "--", mix]), id);
     } catch {}
     if (items.length < 3 && title) {
       try {
-        items = toItems(await run(["-J", "--flat-playlist", "--no-warnings", ...cookieArgs, "--", `ytsearch15:${String(title).slice(0, 100)}`]), id);
+        items = toItems(await run(["-J", "--flat-playlist", "--no-warnings", ...cookieArgs(), "--", `ytsearch15:${String(title).slice(0, 100)}`]), id);
       } catch {}
     }
     items = items.slice(0, 25);

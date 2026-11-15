@@ -169,7 +169,7 @@ function countSegments(playlist) {
   }
 }
 
-function createMediaManager({ cookiesBrowser = "", readyTimeoutMs = 90000 } = {}) {
+function createMediaManager({ cookieArgs = () => [], readyTimeoutMs = 90000 } = {}) {
   const ev = new EventEmitter();
   let current = null; // {id, dir, procs, filePath, gen}
   let gen = 0;
@@ -247,7 +247,7 @@ function createMediaManager({ cookiesBrowser = "", readyTimeoutMs = 90000 } = {}
 
   async function resolve(job, url) {
     const ytArgs = ["-J", "--no-playlist", "--no-warnings", "-f", formatSelector];
-    if (cookiesBrowser) ytArgs.push("--cookies-from-browser", cookiesBrowser);
+    ytArgs.push(...cookieArgs());
     ytArgs.push("--", url);
     status("resolving", "Finding the video…");
     let raw;
@@ -271,7 +271,7 @@ function createMediaManager({ cookiesBrowser = "", readyTimeoutMs = 90000 } = {}
     });
     const yts = ids.map((id, i) => {
       const args = ["--load-info-json", path.join(job.dir, "info.json"), "-f", id, "--no-part", "--no-warnings", "-o", "-"];
-      if (cookiesBrowser) args.push("--cookies-from-browser", cookiesBrowser);
+      args.push(...cookieArgs());
       const yt = spawnTracked(job, "yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
       const sink = ff.stdio[3 + i];
       sink.on("error", () => {});
@@ -291,7 +291,7 @@ function createMediaManager({ cookiesBrowser = "", readyTimeoutMs = 90000 } = {}
   // 3) Single muxed file from yt-dlp, always re-encoded (codec unknown up front).
   async function singlePipeAttempt(job, url, hw, picked) {
     const ytArgs = ["-f", pipeSelector, "--no-playlist", "--no-warnings", "--no-part", "-o", "-"];
-    if (cookiesBrowser) ytArgs.push("--cookies-from-browser", cookiesBrowser);
+    ytArgs.push(...cookieArgs());
     ytArgs.push("--", url);
     const yt = spawnTracked(job, "yt-dlp", ytArgs);
     const ff = spawnTracked(job, "ffmpeg", buildFfmpegArgs({ inputs: [{ url: "pipe:0" }], vcodec: null, acodec: null, outDir: job.dir, hw, isLive: picked.isLive }));

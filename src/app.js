@@ -9,6 +9,7 @@ const { mediaRoutes } = require("./media/routes");
 const { attachSockets } = require("./sockets");
 const { createChatMedia } = require("./chatmedia");
 const { createYouTube } = require("./youtube");
+const { createCookieChoice } = require("./ytcookies");
 
 const PUBLIC = path.join(__dirname, "..", "public");
 const OPEN_FILES = new Set(["/login.html", "/login.js", "/app.css", "/icon.svg", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"]);
@@ -19,9 +20,10 @@ function createServer(config) {
   app.set("trust proxy", "loopback");
   const auth = createAuth({ password: config.password });
   const room = createRoom();
-  const manager = createMediaManager({ cookiesBrowser: config.cookiesBrowser });
+  const cookies = createCookieChoice(config.cookiesBrowser, { log: (m) => console.log("  " + m) });
+  const manager = createMediaManager({ cookieArgs: cookies.args });
   const chatMedia = createChatMedia({ giphyKey: config.giphyKey });
-  const youtube = createYouTube({ cookiesBrowser: config.cookiesBrowser });
+  const youtube = createYouTube({ cookieArgs: cookies.args });
 
   app.use((req, res, next) => {
     res.set({ "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" });
@@ -65,7 +67,7 @@ function createServer(config) {
   const io = new Server(server, { serveClient: true, maxHttpBufferSize: 1e6, cors: { origin: true, credentials: false }, allowRequest: auth.allowRequest });
   attachSockets(io, { room, manager, mediaDir: config.mediaDir, auth, chatMedia, youtube });
 
-  return { app, server, io, auth, room, manager };
+  return { app, server, io, auth, room, manager, cookies };
 }
 
 module.exports = { createServer };
