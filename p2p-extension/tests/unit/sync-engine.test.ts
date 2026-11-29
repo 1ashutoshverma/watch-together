@@ -323,3 +323,74 @@ describe('ClockSync', () => {
     expect(c.toLocal(5000)).toBe(4000);
   });
 });
+
+describe('SyncEngine — ads (one participant blocks ads, the other sees them)', () => {
+  it('host pauses while the guest watches an ad, then both continue from there', () => {
+    const { engine, player, sent, time } = setup('host');
+    player.state = snap({ paused: false, time: 100, at: time.get() });
+    engine.handleRemote(msg('PLAYBACK_STATE', { snapshot: snap({ paused: false, time: 0, ad: true, at: time.get() }), authoritative: false }));
+    engine.tick();
+    expect(player.calls).toEqual(['pause']);
+    expect(engine.isHoldingForAd).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ type: 'PLAYBACK_STATE', payload: { snapshot: { paused: true }, authoritative: true } });
+
+    time.advance(15_000); // ad plays; host stays paused
+    engine.tick();
+    expect(player.calls).toEqual(['pause']);
+    expect(player.getSnapshot()!.time).toBeCloseTo(100, 0);
+
+    engine.handleRemote(msg('PLAYBACK_STATE', { snapshot: snap({ paused: false, time: 100, at: time.get() }), authoritative: false }));
+    engine.tick();
+    expect(player.calls).toEqual(['pause', 'play']);
+    expect(engine.isHoldingForAd).toBe(false);
+    expect(sent.at(-1)).toMatchObject({ type: 'PLAYBACK_STATE', payload: { snapshot: { paused: false } } });
+  });
+
+  it('guest pauses while the host watches an ad and never jumps to the ad clock', () => {
+    const { engine, player, time } = setup('guest');
+    engine.handleRemote(msg('PLAYBACK_STATE', { snapshot: snap({ paused: false, time: 200, at: time.get() }), authoritative: true }));
+    player.state = snap({ paused: false, time: 200, at: time.get() });
+    time.advance(2000);
+    engine.tick();
+    player.calls = [];
+
+    // Host's ad starts: the adapter reports the title position (202), not the ad's 0:00.
+    engine.handleRemote(msg('PLAYBACK_STATE', { snapshot: snap({ paused: false, time: 202, ad: true, at: time.get() }), authoritative: true }));
+    engine.tick();
+    expect(player.calls).toEqual(['pause']);
+    for (let i = 0; i < 10; i++) {
+      time.advance(2000);
+      engine.tick();
+    }
+    expect(player.calls).toEqual(['pause']); // held, no seeks
+
+    engine.handleRemote(msg('PLAYBACK_STATE', { snapshot: snap({ paused: false, time: 202, at: time.get() }), authoritative: true }));
+    engine.tick();
+    expect(player.calls).toContain('play');
+    expect(player.calls.some((c) => c.startsWith('seek:0'))).toBe(false);
+    expect(player.getSnapshot()!.time).toBeCloseTo(202, 0);
+  });
+
+  it('lets the waiting participant override the hold by pressing play', () => {
+    const { engine, player, time } = setup('host');
+    player.state = snap({ paused: false, time: 50, at: time.get() });
+    engine.handleRemote(msg('PLAYBACK_STATE', { snapshot: snap({ paused: false, ad: true, at: time.get() }), authoritative: false }));
+    engine.tick();
+    player.state = { ...player.getSnapshot()!, paused: false };
+    engine.handleLocalEvent({ kind: 'play', snapshot: player.getSnapshot()! });
+    time.advance(2000);
+    engine.tick();
+    expect(player.calls).toEqual(['pause']); // not paused again
+    expect(engine.isHoldingForAd).toBe(false);
+  });
+
+  it('does not hold when already paused, so it does not start playing after the ad', () => {
+    const { engine, player, time } = setup('host');
+    player.state = snap({ paused: true, time: 50, at: time.get() });
+    engine.handleRemote(msg('PLAYBACK_STATE', { snapshot: snap({ ad: true, at: time.get() }), authoritative: false }));
+    engine.tick();
+    engine.handleRemote(msg('PLAYBACK_STATE', { snapshot: snap({ at: time.get() }), authoritative: false }));
+    engine.tick();
+    expect(player.calls).toEqual([]);
+  });
+});

@@ -1,4 +1,5 @@
 import { Html5VideoAdapter } from './base-adapter';
+import { detectAd } from './ad-detection';
 import { anySiteForUrl, contentKey, shareableUrl, type Platform, type SiteInfo } from './sites';
 
 export const NETFLIX_BRIDGE_TAG = '__watchPartyNetflix';
@@ -51,6 +52,17 @@ export class StreamingSiteAdapter extends Html5VideoAdapter {
     if (this.platform === 'netflix') return pick("[data-uia='video-title']") ?? doc.title;
     if (this.platform === 'prime') return pick('.atvwebplayersdk-title-text') ?? doc.title.replace(TITLE_SUFFIX, '');
     return doc.title.replace(TITLE_SUFFIX, '').trim() || doc.title || null;
+  }
+
+  private adCache: { at: number; value: boolean } | null = null;
+
+  /** Ads on any site: see ad-detection.ts. Cached briefly since it scans the player's DOM. */
+  protected override isAdPlaying(): boolean {
+    const now = Date.now();
+    if (this.adCache && now - this.adCache.at < 250) return this.adCache.value;
+    const value = detectAd(this.win.document, this.video, this.platform);
+    this.adCache = { at: now, value };
+    return value;
   }
 
   // Netflix rejects direct currentTime changes (playback error M7375); use its own player API,

@@ -9,6 +9,13 @@ import type {
 type DomKind = 'play' | 'pause' | 'seek' | 'ratechange';
 
 /**
+ * After an ad ends the player switches back to the main video and restores its position, which
+ * fires play/seek events (often at 0 s first). Keep treating that window as part of the ad so
+ * those events are not reported to the peer as the user's own seek.
+ */
+export const AD_SETTLE_MS = 2000;
+
+/**
  * Shared logic for platforms that expose a standard HTMLVideoElement.
  *
  * It only uses the public media element API (play/pause/currentTime/playbackRate) — it never
@@ -30,6 +37,10 @@ export abstract class Html5VideoAdapter implements StreamingPlatformAdapter {
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private lastVideoKey: string | null = null;
   private lastAd = false;
+  private adSeen = false;
+  private adSettleUntil = -Infinity;
+  /** Last position/duration of the main video (not the ad), per title. */
+  private content: { key: string | null; time: number; duration: number | null } | null = null;
 
   constructor(
     protected readonly win: Window = window,
@@ -113,18 +124,52 @@ export abstract class Html5VideoAdapter implements StreamingPlatformAdapter {
   getPlaybackState(): PlaybackSnapshot | null {
     const v = this.video;
     if (!v) return null;
+    const videoId = this.getVideoId();
+    const ad = this.inAd();
+    let time = Number.isFinite(v.currentTime) ? v.currentTime : 0;
+    let duration = Number.isFinite(v.duration) ? v.duration : null;
+    if (ad) {
+      // Some sites (YouTube) play ads in the same <video> element: its time is the ad's, not the
+      // title's. Report where the title was instead, so the peer never jumps to the ad's 0:00.
+      const c = this.content?.key === videoId ? this.content : null;
+      time = c?.time ?? 0;
+      duration = c?.duration ?? null;
+    }
     return {
       platform: this.platform,
-      videoId: this.getVideoId(),
+      videoId,
       url: this.getVideoUrl(),
       title: this.getTitle()?.slice(0, 300) ?? null,
-      time: Number.isFinite(v.currentTime) ? v.currentTime : 0,
-      duration: Number.isFinite(v.duration) ? v.duration : null,
+      time,
+      duration,
       paused: v.paused,
       rate: v.playbackRate || 1,
       buffering: this.buffering,
-      ad: this.isAdPlaying(),
+      ad,
       at: this.now(),
+    };
+  }
+
+  /** An ad is playing, or just ended and the main video is still being restored. */
+  protected inAd(): boolean {
+    if (this.isAdPlaying()) {
+      this.adSeen = true;
+      return true;
+    }
+    if (this.adSeen) {
+      this.adSeen = false;
+      this.adSettleUntil = this.now() + AD_SETTLE_MS;
+    }
+    return this.now() < this.adSettleUntil;
+  }
+
+  private recordContentPosition(): void {
+    const v = this.video;
+    if (!v || this.inAd() || !Number.isFinite(v.currentTime)) return;
+    this.content = {
+      key: this.getVideoId(),
+      time: v.currentTime,
+      duration: Number.isFinite(v.duration) ? v.duration : null,
     };
   }
 
@@ -153,11 +198,14 @@ export abstract class Html5VideoAdapter implements StreamingPlatformAdapter {
 
   private onDom(kind: DomKind): void {
     if (this.consume(kind)) return; // programmatic: do not echo
-    if (this.isAdPlaying()) return; // ad playback is not part of the shared timeline
+    if (this.inAd()) return; // ad playback is not part of the shared timeline
     if (kind === 'seek') {
       // Scrubbing fires many seeks; report the final position only.
       if (this.seekDebounce) clearTimeout(this.seekDebounce);
-      this.seekDebounce = setTimeout(() => this.emit('seek'), 150);
+      this.seekDebounce = setTimeout(() => {
+        // The "seek" may have been the player switching to an ad.
+        if (!this.inAd()) this.emit('seek');
+      }, 150);
       return;
     }
     this.emit(kind);
@@ -205,7 +253,8 @@ export abstract class Html5VideoAdapter implements StreamingPlatformAdapter {
   protected poll(): void {
     this.bind();
     this.checkVideoChange();
-    const ad = this.isAdPlaying();
+    this.recordContentPosition();
+    const ad = this.inAd();
     if (ad !== this.lastAd) {
       this.lastAd = ad;
       this.emit('ad');

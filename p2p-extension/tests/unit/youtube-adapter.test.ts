@@ -127,6 +127,28 @@ describe('YouTubeAdapter', () => {
     expect(events.filter((e) => e.kind === 'play')).toHaveLength(0);
   });
 
+  it('reports the title position (not the ad clock) during an ad, and hides the switch back', async () => {
+    fake.userSeek(300);
+    await vi.advanceTimersByTimeAsync(1100); // poll records the content position
+    events = [];
+    const player = document.getElementById('movie_player')!;
+    player.classList.add('ad-showing');
+    fake.userSeek(0); // the ad loads into the same <video> at 0:00
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(adapter.getPlaybackState()).toMatchObject({ ad: true, time: 300 });
+    player.classList.remove('ad-showing');
+    // YouTube restores the title: these must not be reported as the user seeking/playing.
+    fake.userSeek(0);
+    fake.userSeek(300);
+    fake.userPlay();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(events.filter((e) => e.kind === 'seek' || e.kind === 'play')).toEqual([]);
+    expect(adapter.getPlaybackState()?.ad).toBe(true); // still settling
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(adapter.getPlaybackState()).toMatchObject({ ad: false, time: 300 });
+    expect(events.at(-1)).toMatchObject({ kind: 'ad', snapshot: { ad: false } });
+  });
+
   it('detects SPA navigation to another video', async () => {
     window.history.pushState({}, '', '/watch?v=aaaaaaaaaaa');
     await vi.advanceTimersByTimeAsync(1100);

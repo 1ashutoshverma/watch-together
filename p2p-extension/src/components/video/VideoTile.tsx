@@ -15,6 +15,8 @@ export interface VideoTileProps {
   height?: number | null;
   /** Overlay message (e.g. video call unavailable). */
   notice?: string | null;
+  /** Tile shape when no fixed height is set (Tailwind aspect class). */
+  aspect?: string;
 }
 
 /** One participant: live video when the camera is on, otherwise an avatar placeholder. */
@@ -28,6 +30,7 @@ export function VideoTile({
   compact = false,
   height = null,
   notice = null,
+  aspect = 'aspect-[16/10]',
 }: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -62,7 +65,7 @@ export function VideoTile({
   return (
     <div
       ref={frameRef}
-      className={`group relative overflow-hidden bg-ink-800 ${compact ? 'aspect-[4/3] rounded-[10px] bg-ink-700' : `rounded-[var(--radius-tile)] ${height ? '' : 'aspect-[16/10]'}`}`}
+      className={`group relative overflow-hidden bg-ink-800 ${compact ? 'aspect-[4/3] rounded-[10px] bg-ink-700' : `rounded-[var(--radius-tile)] ${height ? '' : aspect}`}`}
       style={!compact && height ? { height } : undefined}
       onDoubleClick={fullscreen}
     >

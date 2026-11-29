@@ -64,7 +64,8 @@ export function WatchPartyScreen({ snap, session, onSettings, onRequestPermissio
         ) : (
           <div className="relative">
             {peer ? (
-              <>
+              // Side by side: no tile covers the other, both faces fully visible.
+              <div className="grid grid-cols-2 gap-2">
                 <VideoTile
                   name={peer.name}
                   stream={snap.remoteStream}
@@ -73,19 +74,18 @@ export function WatchPartyScreen({ snap, session, onSettings, onRequestPermissio
                   reconnecting={Boolean(peerReconnecting)}
                   notice={snap.link === 'server' ? 'Video call paused: no direct connection. Turn off VPN, then tap Reconnect.' : null}
                   height={callHeight.height}
+                  aspect="aspect-[4/3]"
                 />
-                {/* Self view as an inset, so the friend gets the space. */}
-                <div className="absolute right-2.5 bottom-2.5 w-[36%] overflow-hidden rounded-[10px] shadow-lg ring-2 shadow-black/40 ring-ink-900">
-                  <VideoTile
-                    name={snap.selfName}
-                    stream={media.localStream}
-                    cameraOn={media.camera === 'on'}
-                    mic={media.mic}
-                    self
-                    compact
-                  />
-                </div>
-              </>
+                <VideoTile
+                  name={snap.selfName}
+                  stream={media.localStream}
+                  cameraOn={media.camera === 'on'}
+                  mic={media.mic}
+                  self
+                  height={callHeight.height}
+                  aspect="aspect-[4/3]"
+                />
+              </div>
             ) : (
               <VideoTile
                 name={snap.selfName}

@@ -956,7 +956,8 @@ export class RoomSession {
         return;
       }
       case 'peer-ad':
-        if (n.ad) this.addSystem(`An ad started playing for ${peer}. Playback will catch up after the ad.`);
+        if (n.ad) this.addSystem(`An ad is playing for ${peer}. Your video is paused until it ends, then you both continue together.`);
+        else this.addSystem(`${peer}'s ad finished. Continuing together.`);
         return;
       case 'need-player':
         this.addSystem(`${peer} is watching on ${platformName(n.snapshot.platform, n.snapshot.url)}.`, 'info', {

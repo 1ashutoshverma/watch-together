@@ -13,6 +13,12 @@
  * - Timestamps are converted between clocks with the NTP-style offset from ClockSync,
  *   so network latency is accounted for.
  *
+ * Ads (any site)
+ * - Ads are not part of the shared timeline. When one participant's ad starts, the other
+ *   participant's player is paused where it is ("ad hold"). When the ad ends both continue
+ *   together from the title's position — nobody gets thrown back to 0:00 or skips ahead.
+ * - If the waiting participant presses play themselves during the hold, the hold is released.
+ *
  * Loop prevention (three layers)
  * 1. Adapters suppress DOM events caused by programmatic play/pause/seek/rate.
  * 2. Every peer message has a unique id and duplicates are dropped (PeerChannel).
@@ -115,6 +121,8 @@ export class SyncEngine {
   private lastNeedPlayerAt = -Infinity;
   private correcting = false;
   private diverged = false;
+  /** 'holding' = we paused our player because the peer is watching an ad. */
+  private adHold: 'none' | 'holding' | 'released' = 'none';
   private readonly now: () => number;
 
   constructor(private readonly options: SyncEngineOptions) {
@@ -135,6 +143,15 @@ export class SyncEngine {
 
   get peerPlayback(): PlaybackSnapshot | null {
     return this.peerSnapshot;
+  }
+
+  /** Our player is paused while the peer watches an ad. */
+  get isHoldingForAd(): boolean {
+    return this.adHold === 'holding';
+  }
+
+  private get peerInAd(): boolean {
+    return this.peerSnapshot?.ad ?? false;
   }
 
   /** Host only: switch between host-only and shared controls. */
@@ -223,6 +240,8 @@ export class SyncEngine {
 
   private onLocalCommand(kind: keyof typeof COMMAND_BY_EVENT, snap: PlaybackSnapshot): void {
     if (this.diverged) return;
+    // The user took over while waiting for the peer's ad: stop holding for this ad.
+    if (this.adHold === 'holding' && (kind === 'play' || kind === 'pause')) this.adHold = 'released';
     if (this.canControl) {
       const reported = this.correcting && this.reference ? { ...snap, rate: this.reference.snapshot.rate } : snap;
       if (kind === 'ratechange') this.correcting = false;
@@ -261,6 +280,7 @@ export class SyncEngine {
           return;
         }
         const snap = message.payload.snapshot;
+        this.setPeerSnapshot(snap);
         this.setReference(snap, 'remote');
         this.diverged = false;
         this.lastLocalCommandAt = -Infinity;
@@ -270,9 +290,7 @@ export class SyncEngine {
       }
       case 'PLAYBACK_STATE': {
         const { snapshot, authoritative } = message.payload;
-        const wasAd = this.peerSnapshot?.ad ?? false;
-        this.peerSnapshot = snapshot;
-        if ((snapshot?.ad ?? false) !== wasAd) this.options.onNotice?.({ kind: 'peer-ad', ad: snapshot?.ad ?? false });
+        this.setPeerSnapshot(snapshot);
         if (!authoritative || this.role !== 'guest') return;
         if (this.now() - this.lastLocalCommandAt < this.thresholds.settleMs) return; // our command is in flight
         if (!snapshot) {
@@ -303,8 +321,49 @@ export class SyncEngine {
 
   tick(): void {
     const now = this.now();
+    this.updateAdHold();
     if (now - this.lastBroadcastAt >= this.thresholds.broadcastIntervalMs) this.broadcastState();
     if (this.role === 'guest') this.reconcile();
+  }
+
+  private setPeerSnapshot(snapshot: PlaybackSnapshot | null): void {
+    const wasAd = this.peerInAd;
+    this.peerSnapshot = snapshot;
+    if (this.peerInAd !== wasAd) {
+      this.options.onNotice?.({ kind: 'peer-ad', ad: this.peerInAd });
+    }
+  }
+
+  /** Pauses our player while the peer watches an ad, and resumes it when the ad ends. */
+  private updateAdHold(): void {
+    const player = this.options.player;
+    const local = player.isAttached() ? player.getSnapshot() : null;
+    if (this.peerInAd) {
+      if (this.adHold !== 'none' || this.diverged || !local || local.ad) return;
+      const peerVideo = this.peerSnapshot?.videoId;
+      if (peerVideo && local.videoId !== peerVideo) return;
+      if (local.paused) return; // already paused: nothing to hold (and nothing to resume later)
+      player.pause();
+      this.adHold = 'holding';
+      this.correcting = false;
+      this.lastAppliedAt = this.now();
+      // Tell the guest right away where we stopped, so they line up there after their ad.
+      if (this.role === 'host') this.sendState({ ...local, paused: true, at: this.now() });
+      return;
+    }
+    if (this.adHold === 'none') return;
+    const wasHolding = this.adHold === 'holding';
+    this.adHold = 'none';
+    if (!wasHolding || !local || !local.paused) return;
+    if (this.role === 'host') {
+      player.play();
+      this.lastAppliedAt = this.now();
+      this.sendState({ ...local, paused: false, at: this.now() });
+    } else {
+      // Follow the host's position (they may have been the one watching the ad).
+      this.lastAppliedAt = -Infinity;
+      this.apply(true);
+    }
   }
 
   /** Expected position (seconds) of the reference right now. */
@@ -349,6 +408,7 @@ export class SyncEngine {
     if (now - this.lastLocalCommandAt < this.thresholds.settleMs) return;
     const s = ref.snapshot;
     if (s.ad || local.ad || local.buffering) return;
+    if (this.adHold === 'holding' || (this.peerInAd && this.adHold === 'none')) return;
 
     if (s.videoId && local.videoId !== s.videoId) {
       this.openVideo(ref);
@@ -402,6 +462,11 @@ export class SyncEngine {
       return;
     }
     if (local.ad) return; // catch up after the ad
+    if (this.peerInAd && this.adHold !== 'released') {
+      // Peer is watching an ad: wait for it rather than playing on.
+      if (this.adHold === 'none') this.updateAdHold();
+      return;
+    }
     const target = this.expectedTime(ref);
     const threshold = explicit ? this.thresholds.ignoreBelowSec : this.thresholds.seekAboveSec;
     if (Math.abs(local.time - target) > threshold) player.seek(target);
@@ -430,10 +495,14 @@ export class SyncEngine {
   }
 
   private broadcastState(): void {
-    this.lastBroadcastAt = this.now();
     const player = this.options.player;
     let snapshot = player.isAttached() ? player.getSnapshot() : null;
     if (snapshot && this.correcting && this.reference) snapshot = { ...snapshot, rate: this.reference.snapshot.rate };
+    this.sendState(snapshot);
+  }
+
+  private sendState(snapshot: PlaybackSnapshot | null): void {
+    this.lastBroadcastAt = this.now();
     this.options.send('PLAYBACK_STATE', { snapshot, authoritative: this.role === 'host' });
   }
 
