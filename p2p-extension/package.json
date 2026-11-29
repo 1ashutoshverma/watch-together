@@ -1,0 +1,55 @@
+{
+  "name": "watch-party",
+  "version": "0.6.1",
+  "private": true,
+  "type": "module",
+  "description": "Peer-to-peer watch party Chrome extension with Cloudflare Durable Object signaling",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "postinstall": "wxt prepare",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p cloudflare/tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "WXT_SIGNALING_URL=http://localhost:8787 wxt build && playwright test",
+    "worker:dev": "wrangler dev --config cloudflare/wrangler.jsonc --port 8787",
+    "worker:deploy": "wrangler deploy --config cloudflare/wrangler.jsonc",
+    "keygen": "node scripts/generate-extension-key.mjs",
+    "check": "npm run typecheck && npm run test && npm run test:e2e && npm run build",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "screenshots": "WXT_SIGNALING_URL=http://localhost:8787 wxt build && SCREENSHOTS=1 playwright test screenshots",
+    "icons": "node scripts/generate-icons.mjs",
+    "package": "wxt zip && node scripts/package-extension.mjs",
+    "deploy": "npm run package && npm run worker:deploy"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/chrome": "^0.3.9",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@wxt-dev/module-react": "^1.2.2",
+    "jsdom": "^31.0.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.0",
+    "ws": "^8.23.1",
+    "wxt": "^0.21.5"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261127.1": true
+  }
+}

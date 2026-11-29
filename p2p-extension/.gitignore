@@ -1,0 +1,16 @@
+node_modules
+.output
+.wxt
+dist
+.wrangler
+.dev.vars
+.env
+.env.local
+.keys
+coverage
+test-results
+playwright-report
+tests/e2e/.harness
+*.log
+.DS_Store
+cloudflare/landing-page/watch-party-extension.zip

@@ -1,0 +1,13 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "jsx": "react-jsx",
+    "types": ["chrome", "vite/client"],
+    "skipLibCheck": true
+  },
+  "include": ["src", "shared", "tests", ".wxt/wxt.d.ts", "wxt.config.ts", "vitest.config.ts", "playwright.config.ts"],
+  "exclude": ["cloudflare", "node_modules", "dist", "tests/unit/worker-*.test.ts"]
+}

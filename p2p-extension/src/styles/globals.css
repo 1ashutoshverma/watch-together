@@ -1,0 +1,100 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/bricolage-grotesque';
+
+@theme {
+  --font-sans: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif;
+
+  /* "Lights down" palette: plum-ink room, one marquee-amber accent. */
+  --color-ink-950: #0f0c15;
+  --color-ink-900: #15111d;
+  --color-ink-800: #1f1a2b;
+  --color-ink-700: #2b2439;
+  --color-ink-600: #3a3150;
+  --color-ink-500: #4c4266;
+  --color-haze: #f3eff8;
+  --color-muted: #9d95af;
+  --color-amber: #f4b740;
+  --color-amber-deep: #d99a1e;
+  --color-rose: #ff6b7a;
+  --color-mint: #5fdda0;
+
+  --radius-tile: 14px;
+  --radius-control: 10px;
+
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
+  --animate-rise: rise 180ms ease-out;
+
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 0.35;
+      transform: scale(0.92);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-ink-900 text-haze font-sans antialiased;
+    font-optical-sizing: auto;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-amber) 35%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-amber);
+    outline-offset: 2px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-ink-600) transparent;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Ticket stub with perforated edge for the invitation link. */
+.ticket {
+  --notch: 9px;
+  background:
+    radial-gradient(circle at 0 50%, transparent var(--notch), var(--color-ink-800) calc(var(--notch) + 0.5px)) left /
+      51% 100% no-repeat,
+    radial-gradient(circle at 100% 50%, transparent var(--notch), var(--color-ink-800) calc(var(--notch) + 0.5px))
+      right / 51% 100% no-repeat;
+}
+.perforation {
+  background-image: linear-gradient(to right, var(--color-ink-600) 50%, transparent 50%);
+  background-size: 8px 1px;
+  background-repeat: repeat-x;
+  height: 1px;
+}

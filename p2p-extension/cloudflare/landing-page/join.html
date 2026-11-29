@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>You're invited to a watch party</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main class="card" aria-live="polite">
+      <div class="brand"><img src="/favicon.svg" alt="" width="26" height="26" /><span>Watch Party</span></div>
+
+      <section data-view="checking">
+        <div class="spinner" aria-hidden="true"></div>
+        <h1>Checking your invitation…</h1>
+      </section>
+
+      <section data-view="invalid" hidden>
+        <div class="badge badge-error">Invitation unavailable</div>
+        <h1 data-field="invalid-title">This invitation is not valid</h1>
+        <p class="muted" data-field="invalid-detail">Ask your friend to send a new link.</p>
+      </section>
+
+      <section data-view="ready" hidden>
+        <div class="badge">You're invited</div>
+        <h1><span data-field="host-name">A friend</span> invited you to watch together</h1>
+        <p class="muted">Video call, chat and synced YouTube playback — directly between your browsers.</p>
+        <button class="btn btn-primary" data-action="join">Join watch party</button>
+        <p class="muted small" data-field="join-hint"></p>
+      </section>
+
+      <section data-view="toolbar" hidden>
+        <div class="badge badge-ok">Almost there</div>
+        <h1>Click the Watch Party icon in your toolbar</h1>
+        <p class="muted">
+          Chrome only lets extensions open their side panel after you click them. Click the
+          <strong>Watch Party</strong> icon (pin it from the puzzle-piece menu if you don't see it) and you'll join
+          automatically.
+        </p>
+        <div class="toolbar-illustration" aria-hidden="true">
+          <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          <span class="omnibox"></span>
+          <span class="ext-icon"><img src="/favicon.svg" alt="" width="18" height="18" /></span>
+          <span class="arrow">↑</span>
+        </div>
+      </section>
+
+      <section data-view="joined" hidden>
+        <div class="badge badge-ok">Opening</div>
+        <h1>Joining in the side panel…</h1>
+        <p class="muted">You can close this tab. Open YouTube in this window to watch together.</p>
+      </section>
+
+      <section data-view="install" hidden>
+        <div class="badge">One-time setup</div>
+        <h1>Install the Watch Party extension</h1>
+        <p class="muted">
+          The watch party runs inside a Chrome extension. Install it once, then come back to this tab. Your
+          invitation will still be here.
+        </p>
+        <a class="btn btn-primary" data-field="store-link" target="_blank" rel="noopener noreferrer" hidden
+          >Add to Chrome</a
+        >
+        <div data-field="zip-install">
+          <a class="btn btn-primary" href="/watch-party-extension.zip" download>Download extension (.zip)</a>
+          <ol class="small">
+            <li>Unzip the downloaded file. You get a folder.</li>
+            <li>Open <code>chrome://extensions</code> in a new tab (copy and paste it into the address bar).</li>
+            <li>Turn on <strong>Developer mode</strong> (top right).</li>
+            <li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>
+            <li>Come back here and click the button below.</li>
+          </ol>
+        </div>
+        <button class="btn btn-secondary" data-action="recheck">I've installed it — continue</button>
+        <details class="small muted">
+          <summary>Already installed?</summary>
+          Open the extension from the toolbar and paste this invitation link into <em>Join with a link</em>.
+          <button class="btn btn-ghost" data-action="copy-link">Copy invitation link</button>
+        </details>
+      </section>
+
+      <p class="footer small muted">Peer-to-peer. No accounts. Nothing is stored.</p>
+    </main>
+    <script src="/config.js"></script>
+    <script src="/join.js"></script>
+  </body>
+</html>

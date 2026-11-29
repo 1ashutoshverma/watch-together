@@ -1,0 +1,6 @@
+# Copy to cloudflare/.dev.vars for `npm run worker:dev`. Never commit .dev.vars.
+# Allow any origin locally (the unpacked extension ID changes unless you pin it with `npm run keygen`).
+ALLOWED_ORIGINS=*
+# EXTENSION_ID=abcdefghijklmnopabcdefghijklmnop
+# TURN_KEY_ID=
+# TURN_KEY_API_TOKEN=

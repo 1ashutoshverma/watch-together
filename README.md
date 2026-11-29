@@ -1,166 +1,129 @@
 # Watch Together
 
-A self-hosted, private watch room. One Mac acts as the host, and participants join from a phone
-or laptop through a secure link. Playback stays in sync across the room, with chat alongside
-the video.
+Two ways to watch something with someone who isn't in the room. They share a goal and are otherwise independent:
+separate code, separate dependencies, run either one on its own.
 
-Videos can come from a pasted link (YouTube and most video sites), the host's own movie folder,
-or a shared browser tab. Subscription services such as Netflix, Hotstar, Prime Video and
-JioCinema are kept in sync on each participant's own account through a companion Chrome extension.
+| | [`self-hosted/`](self-hosted/) | [`p2p-extension/`](p2p-extension/) |
+| --- | --- | --- |
+| **What it is** | A private watch room served from your Mac | A Chrome extension with a side panel next to YouTube |
+| **Who can join** | Anyone with the link and the room password: phone or laptop, any browser | One friend on desktop Chrome with the extension installed |
+| **What you watch** | Files on your Mac, YouTube and most video sites (streamed by your Mac), a shared browser tab, and Netflix/Hotstar/Prime/JioCinema through its companion extension | YouTube, in each person's own YouTube tab |
+| **Calls** | Chat (text, emoji, GIFs, photos) | Video call, voice and chat |
+| **Where the video comes from** | Your Mac converts and streams it to everyone | Each browser plays YouTube itself; only playback commands are exchanged |
+| **Server** | Your Mac runs Node.js; a Cloudflare tunnel gives it a public HTTPS link | A Cloudflare Worker introduces the two browsers; media, chat and sync then go directly between them |
+| **Stays running while** | Your Mac is on and `npm start` is running | Both people keep the side panel open |
+| **Accounts / storage** | Room password; history and uploads in temp storage, deleted on exit | None; nothing is stored anywhere |
 
----
-
-## Features
-
-**Playback**
-- **Paste a link**: plays videos from YouTube and most video sites, without site ads.
-- **Library**: streams files from a folder on the host. MKV, HEVC and other formats are converted
-  as they play.
-- **YouTube**: in-app search, *Up next* suggestions from YouTube's own autoplay mix, and an
-  autoplay countdown when a video ends.
-- **Share a tab** (laptop): live picture and sound from any non-DRM browser tab, sent
-  peer-to-peer.
-- **Subscription services**: a Chrome extension keeps Netflix, Hotstar, Prime Video and JioCinema
-  in sync on laptops. Phones use a shared 3-2-1 countdown.
-- **Sync**: play, pause and seek apply to everyone. Late joiners and page refreshes land at the
-  current position.
-- **Session history**: everything played is listed with its last position and can be resumed,
-  including a one-tap *Back to previous*.
-
-**Chat**
-- Messages, emoji, GIF search (optional) and photo sharing in a single panel.
-- Floating chat over the video in full-screen and landscape modes.
-- Stays pinned to the newest message, with a *New messages* indicator when reading back.
-
-**Interface**
-- Responsive layouts for phone and laptop. On phones the video stays in place when the keyboard
-  opens.
-- Two full-screen modes: video full screen with floating chat, and app full screen that hides
-  the browser UI. On iPhone, this is available by adding the app to the Home Screen.
-- A single menu for all actions, including a control that pauses and blanks every screen.
-
-**Privacy & security**
-- Password-protected room with rate-limited sign-in and a cap of two participants.
-- The server listens only on `127.0.0.1`. Remote access is through an HTTPS Cloudflare tunnel
-  with a new random URL each session.
-- No logging. Chat, history and uploads live in memory or temporary storage and are deleted when
-  the server stops.
-- Link resolution, GIF search and YouTube thumbnails are fetched by the host, so participants'
-  devices never contact those services directly.
+**Pick `self-hosted`** for a movie from your own disk, for watching on phones, or for a group with a password.
+**Pick `p2p-extension`** for a face-to-face call with one friend while you both watch YouTube, without keeping a
+computer running as a server.
 
 ---
 
-## Requirements
+## `self-hosted/` — your Mac is the server
 
-- macOS with [Homebrew](https://brew.sh)
-- Node.js 18+, `ffmpeg`, `yt-dlp`, `cloudflared`
-- Google Chrome, for the optional companion extension
+```
+ Phone / laptop browsers                        Your Mac
+ ┌──────────────┐   HTTPS + Socket.IO   ┌──────────────────┐   ┌────────────────────────────────┐
+ │ web client   │◀─────────────────────▶│ Cloudflare tunnel │──▶│ Node.js (Express + Socket.IO)  │
+ │ (player,     │   HLS video segments  │ (random URL per   │   │  auth: password, rate limits   │
+ │  chat, sync) │◀─────────────────────│  session)         │   │  room: playback state, chat    │
+ └──────────────┘                       └──────────────────┘   │  media: yt-dlp + ffmpeg → HLS  │
+                                                                │  library: ~/Movies              │
+ Netflix / Hotstar tab + companion extension ── Socket.IO ────▶ │  history: resume points        │
+                                                                └────────────────────────────────┘
+```
 
-## Installation
+How it works:
+
+1. `npm start` launches the server on `127.0.0.1` and starts `cloudflared`, which prints a fresh public HTTPS link and
+   QR code. The Mac is kept awake while it runs.
+2. Participants open the link and sign in with a display name and the room password (rate-limited, two people max).
+3. The host picks something to play:
+   - **A link** (YouTube or most video sites): `yt-dlp` fetches it on the Mac and `ffmpeg` repackages it as HLS,
+     which every participant streams from the Mac. Ads never reach the viewers.
+   - **A local file**: streamed from the library folder, converted on the fly when the format needs it (MKV, HEVC…).
+   - **A browser tab**: shared peer-to-peer from a laptop (non-DRM tabs only).
+   - **A subscription service**: DRM content can't be relayed, so each person plays it on their own account and the
+     companion extension in [`self-hosted/extension/`](self-hosted/extension/) keeps everyone's player in step.
+4. The server holds the single source of truth for play/pause/position and broadcasts it over Socket.IO, so late
+   joiners and page refreshes land at the current position. Chat, emoji, GIF search and photo sharing run over the
+   same connection.
+5. `Ctrl+C` stops everything and deletes temporary files. Nothing is logged.
+
+Quick start (macOS):
 
 ```bash
 brew install node ffmpeg yt-dlp cloudflared
-git clone https://github.com/1ashutoshverma/watch-together.git
-cd watch-together
+cd self-hosted
 npm install
-cp .env.example .env
+cp .env.example .env      # set ROOM_PASSWORD
+npm start                 # or `npm run local` for http://localhost:3000 without a tunnel
 ```
 
-Edit `.env` and set at least `ROOM_PASSWORD`.
-
-## Configuration
-
-| Variable | Default | Description |
-|---|---|---|
-| `ROOM_PASSWORD` | random, printed at start | Password required to join the room. |
-| `MEDIA_DIR` | `~/Movies` | Folder shown in **Library**. |
-| `PORT` | `3000` | Local port the tunnel points to. |
-| `GIPHY_API_KEY` | none | Enables GIF search. Free key from [developers.giphy.com](https://developers.giphy.com). |
-| `YTDLP_COOKIES_BROWSER` | none | Browser to read cookies from (for example `chrome`) for videos that require sign-in. |
-| `NO_TUNNEL` | none | Set to `1` to run locally without a public link. |
-
-## Usage
-
-```bash
-npm start        # start the server and a secure tunnel
-npm run local    # local only, at http://localhost:3000
-```
-
-On start, the terminal prints the room link and a QR code. Share the link with participants;
-they sign in with a display name and the room password. The link changes every session.
-
-The host Mac must stay on and online while the room is in use; `npm start` prevents sleep
-automatically. Press `Ctrl+C` to stop the server. Temporary files are removed on exit.
-
-### What can be played
-
-| Source | How | Laptop | Phone |
-|---|---|---|---|
-| YouTube and most video sites | Menu → *Paste a link* / *Search YouTube* | Synced | Synced |
-| Files on the host | Menu → *Library* | Synced | Synced |
-| Netflix, Hotstar, Prime Video, JioCinema | Companion extension | Exact sync | Countdown sync |
-| Any non-DRM browser tab | Menu → *Share a tab* | Shares and watches | Watches |
-
-Subscription services are DRM-protected. They can't be streamed through the room or
-screen-shared; each participant plays them on their own account while the room keeps time.
-
-### Companion Chrome extension
-
-1. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked**, and select
-   the `extension` folder.
-2. Open the extension popup and enter the room link, a display name and the room password.
-   Repeat this each session, since the link changes.
-3. Open the title on a supported service and choose **Sync this tab** in the sidebar.
-   Participants with the extension on the same service follow play, pause and seek.
-4. For participants on phones, use **Play together** / **Pause together** to run a synced
-   countdown.
-
-### Controls
-
-| Action | Where |
-|---|---|
-| Video full screen with chat | Corner button, `F`, or rotate the phone |
-| Hide browser UI | Menu → *Hide browser bars* (iPhone: Share → *Add to Home Screen*) |
-| Up next and YouTube search | Corner list button while YouTube is playing |
-| History and resume | Menu → *Back to previous* / *Watched tonight*, or *Continue watching* on the start screen |
-| Pause and blank every screen | Menu → *Panic*, or `P` on a laptop. Double-tap to restore. |
-| Play/pause, skip 10 s | `Space`, `←` / `→` on a laptop |
-
-Mobile browsers need one tap before they play audio on their own. If a phone shows
-**Tap to sync**, tap it once.
+Full guide: [self-hosted/README.md](self-hosted/README.md).
 
 ---
 
-## Troubleshooting
+## `p2p-extension/` — browsers talk to each other directly
 
-| Symptom | Fix |
-|---|---|
-| "This video needs a login" | Sign in to the site in Chrome on the host, set `YTDLP_COOKIES_BROWSER=chrome`, and restart. |
-| A site or YouTube search stops working | Run `brew upgrade yt-dlp`. Sites change often. |
-| Seek bar is short at first | Links are fetched in the background, and the bar grows as more arrives. |
-| Tab sharing won't connect | Some restrictive networks block peer-to-peer connections. Links and Library still work. |
-| GIF search is unavailable | Add `GIPHY_API_KEY` to `.env` and restart. Photo sharing works without it. |
-
-## Development
-
-```bash
-npm test         # unit and integration tests (node:test; requires ffmpeg)
+```
+ Friend A (host)                       Cloudflare (signaling only)                  Friend B (guest)
+ ┌──────────────────┐  WebSocket  ┌────────────────────────────┐  WebSocket  ┌──────────────────┐
+ │ Chrome side panel │◀──────────▶│ Worker + Durable Object     │◀──────────▶│ Chrome side panel │
+ │                   │ create/join │ one per room, memory only   │ join        │                   │
+ │                   │ SDP + ICE   │ invitation landing page     │ SDP + ICE   │                   │
+ └─────────┬─────────┘             └────────────────────────────┘             └─────────┬─────────┘
+           │      WebRTC (direct): camera + mic, data channel for chat and playback sync     │
+           └─────────────────────────────────────────────────────────────────────────────────┘
+ ┌──────────────────┐                                                         ┌──────────────────┐
+ │ YouTube tab       │◀── content script reports and applies play/pause/seek ─▶│ YouTube tab       │
+ └──────────────────┘                                                         └──────────────────┘
 ```
 
-| Path | Responsibility |
-|---|---|
-| `server.js` | Startup, tunnel, sleep prevention, cleanup |
-| `src/app.js` | HTTP routes and middleware |
-| `src/auth.js` | Sign-in, signed session tokens, rate limiting |
-| `src/room.js` | Playback state, chat, participant cap |
-| `src/sockets.js` | Real-time events, media switching, autoplay |
-| `src/history.js` | Session history and resume points |
-| `src/media/` | yt-dlp + ffmpeg → HLS pipeline, library, media routes |
-| `src/youtube.js` | YouTube search, Up next, thumbnail proxy |
-| `src/chatmedia.js` | Photo uploads and GIF search proxy |
-| `public/` | Web client |
-| `extension/` | Chrome MV3 companion extension |
+How it works:
 
-## License
+1. The host clicks **Start a watch party** in the side panel. The Worker creates a temporary room and returns an
+   invitation link (`https://<worker>/join/<room>#token=<secret>`).
+2. The friend opens the link. The landing page checks the invitation and hands it to their installed extension,
+   which opens its side panel (or asks for one click on the toolbar icon).
+3. Both side panels exchange WebRTC offers, answers and network candidates through the Worker, then connect
+   directly. From here on the Worker sees nothing — no video, audio, chat or playback data.
+4. Cameras and microphones start **off**. Each person turns them on or off, or mutes, whenever they like; the call
+   doesn't reconnect when they do.
+5. Each person watches YouTube in their own tab. The host's play, pause, seek, speed and video changes are sent over
+   the data channel, and the guest's player follows within about a second (small drift is corrected by
+   nudging playback speed, large drift by seeking). The host can turn on shared controls.
+6. When the host leaves, the room ends. Rooms also expire on their own; nothing is kept.
 
-ISC
+**Live now** (free Cloudflare plan, no Chrome Web Store fee):
+
+- Service and invite pages: `https://watch-party-signaling.p2p-watch-party.workers.dev`
+- Extension download: `https://watch-party-signaling.p2p-watch-party.workers.dev/watch-party-extension.zip`
+
+Install (each person, once):
+
+1. Download the zip above and unzip it.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select the unzipped folder.
+3. Pin **Watch Party** from the puzzle-piece menu. Click it to open the side panel.
+
+Then: **Start a watch party** → send the link → your friend opens it and clicks **Join watch party**.
+
+Ship an update after changing code: `cd p2p-extension && npm run deploy`, then everyone re-downloads the zip and
+clicks reload on the extension in `chrome://extensions`.
+
+Local development, deploying your own copy, TURN for strict networks, security model and tests:
+[p2p-extension/README.md](p2p-extension/README.md).
+
+---
+
+## Repository layout
+
+```
+watch-together/
+├── self-hosted/        Node.js server, web client, companion OTT-sync extension, tests (node:test)
+└── p2p-extension/      WXT/React Chrome extension, Cloudflare Worker + Durable Object, landing page,
+                        tests (Vitest, wrangler dev, Playwright)
+```
+
+Each folder has its own `package.json`, `node_modules`, `.env` and tests. Run commands from inside the folder.
