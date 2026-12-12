@@ -24,11 +24,17 @@ JioCinema are kept in sync on each participant's own account through a companion
   in sync on laptops. Phones use a shared 3-2-1 countdown.
 - **Sync**: play, pause and seek apply to everyone. Late joiners and page refreshes land at the
   current position.
+- **Subtitles**: the CC button (or `C`) turns subtitles on or off and picks the language, for
+  each viewer separately. Sources: text subtitles built into a file (SRT, ASS, mov_text), `.srt`
+  or `.vtt` files next to it (`Movie.mkv` + `Movie.en.srt`), and captions sites list for a link.
+  Picture-based subtitles (PGS/VobSub) aren't supported.
 - **Session history**: everything played is listed with its last position and can be resumed,
   including a one-tap *Back to previous*.
 
 **Chat**
 - Messages, emoji, GIF search (optional) and photo sharing in a single panel.
+- GIFs and stickers from the phone keyboard (Gboard, iOS) and pasted images are sent as pictures.
+- The keyboard stays open after sending, for back-to-back messages.
 - Floating chat over the video in full-screen and landscape modes.
 - Stays pinned to the newest message, with a *New messages* indicator when reading back.
 

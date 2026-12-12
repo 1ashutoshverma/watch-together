@@ -1,5 +1,6 @@
 import { syncClock, serverNow } from "./clock.js";
 import { createPlayer } from "./player.js";
+import { createSubtitles } from "./subtitles.js";
 import { createSync } from "./sync.js";
 import { createChat } from "./chat.js";
 import { createSources } from "./sources.js";
@@ -21,6 +22,7 @@ let statusTimer = null;
 
 const socket = io({ transports: ["websocket", "polling"] });
 const player = createPlayer(video);
+const subs = createSubtitles({ player, btn: $("ccBtn"), menu: $("ccMenu") });
 const sync = createSync({ video, socket, onNeedTap: (show) => (tap.hidden = !show) });
 const share = createShare({ socket, player, onError: (m) => setStatus(m, "error"), onBlocked: () => (tap.hidden = false) });
 
@@ -262,9 +264,10 @@ document.addEventListener("fullscreenchange", () => {
 $("fullBtn").addEventListener("click", toggleFull);
 
 document.addEventListener("keydown", (e) => {
-  if (/input|textarea/i.test(document.activeElement?.tagName || "")) return;
+  if ((/input|textarea/i.test(document.activeElement?.tagName || "") || !!document.activeElement?.isContentEditable)) return;
   if (!$("sheet").hidden) return;
   if (e.key === "f" || e.key === "F") toggleFull();
+  else if ((e.key === "c" || e.key === "C") && !video.hidden) subs.toggle();
   else if (e.key === "Escape" && document.body.classList.contains("full")) toggleFull();
   else if (e.key === " " && !video.hidden) {
     e.preventDefault();

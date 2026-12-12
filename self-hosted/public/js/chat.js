@@ -95,25 +95,129 @@ export function createChat({ socket, me }) {
   }
 
   // ---------- sending ----------
+  // Chat boxes are contenteditable (not <input>) so phone keyboards offer their GIF/sticker panels.
+  const textOf = (el) => (el.innerText || "").replace(/\u00a0/g, " ");
+  function clearField(el) {
+    el.textContent = "";
+  }
+  // Keep the caret where it was, so emoji from the picker land there even after the field lost focus.
+  const caret = new WeakMap();
+  document.addEventListener("selectionchange", () => {
+    const sel = getSelection();
+    if (!sel || !sel.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    for (const el of [input, overlayInput]) if (el.contains(r.startContainer)) caret.set(el, r.cloneRange());
+  });
+  function insertAtCaret(el, text) {
+    let r = caret.get(el);
+    if (!r || !el.contains(r.startContainer)) {
+      r = document.createRange();
+      r.selectNodeContents(el);
+      r.collapse(false);
+    }
+    r.deleteContents();
+    const node = document.createTextNode(text);
+    r.insertNode(node);
+    r.setStartAfter(node);
+    r.collapse(true);
+    caret.set(el, r);
+    if (document.activeElement === el) {
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+  }
   function sendText(el) {
-    const text = el.value.trim();
+    const text = textOf(el).trim();
+    clearField(el);
     if (!text) return;
     socket.emit("chat", text);
-    el.value = "";
     toBottom();
   }
   function wire(form, el) {
+    // Enter sends without submitting the form: a form submit makes Android Chrome drop the keyboard.
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        sendText(el);
+      }
+    });
+    // Some Android keyboards send Enter only as an input event (keyCode 229), not a usable keydown.
+    el.addEventListener("beforeinput", (e) => {
+      if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") {
+        e.preventDefault();
+        sendText(el);
+      }
+    });
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       sendText(el);
+      el.focus();
+    });
+    // Tapping Send must not take focus from the box, or the keyboard closes.
+    form.querySelector("button[type=submit]")?.addEventListener("pointerdown", (e) => {
+      if (document.activeElement === el) e.preventDefault();
     });
     el.addEventListener("input", () => {
+      grabInsertedImages(el);
+      if (!textOf(el).trim() && !el.querySelector("img")) clearField(el); // let the placeholder show again
       const t = Date.now();
       if (t - lastTypingSent > 1500) {
         lastTypingSent = t;
         socket.emit("typing");
       }
     });
+    // Pasted or keyboard-inserted images (Gboard GIFs, iOS stickers) are uploaded; text pastes stay plain.
+    el.addEventListener("paste", (e) => {
+      const dt = e.clipboardData;
+      const files = imageFiles(dt);
+      e.preventDefault();
+      if (files.length) return files.forEach(sendImage);
+      const text = dt ? dt.getData("text/plain") : "";
+      if (text) document.execCommand("insertText", false, text);
+    });
+    el.addEventListener("drop", (e) => {
+      const files = imageFiles(e.dataTransfer);
+      if (!files.length) return;
+      e.preventDefault();
+      files.forEach(sendImage);
+    });
+  }
+  function imageFiles(dt) {
+    if (!dt) return [];
+    const out = [...(dt.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (!out.length)
+      for (const it of dt.items || []) {
+        if (it.kind === "file" && it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) out.push(f);
+        }
+      }
+    return out;
+  }
+  // Fallback for keyboards that put an <img> straight into the box instead of firing paste.
+  function grabInsertedImages(el) {
+    el.querySelectorAll("img").forEach(async (img) => {
+      const src = img.src;
+      img.remove();
+      try {
+        const blob = await (await fetch(src)).blob();
+        if (blob.type.startsWith("image/")) sendImage(blob);
+      } catch {
+        alertInline("Couldn't send that GIF.");
+      }
+    });
+    // Strip any other markup a keyboard or paste slipped in; keep only text.
+    if (el.querySelector(":not(br)")) {
+      const t = textOf(el);
+      el.textContent = t;
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      r.collapse(false);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
   }
   wire($("compose"), input);
   wire($("overlayForm"), overlayInput);
@@ -164,6 +268,13 @@ export function createChat({ socket, me }) {
     if (open) {
       closePicker();
       input.focus();
+      // Put the caret back where the emoji went, not at the start of the box.
+      const r = caret.get(input);
+      if (r && input.contains(r.startContainer)) {
+        const sel = getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
     } else openPicker();
   });
   input.addEventListener("focus", () => matchMedia("(pointer: coarse)").matches && open && closePicker());
@@ -190,11 +301,7 @@ export function createChat({ socket, me }) {
       const em = b.dataset.e;
       rememberEmoji(em);
       // Insert at the cursor so you can mix emoji and text; tap Send when ready.
-      const start = input.selectionStart ?? input.value.length;
-      const end = input.selectionEnd ?? input.value.length;
-      input.value = input.value.slice(0, start) + em + input.value.slice(end);
-      const pos = start + em.length;
-      input.setSelectionRange?.(pos, pos);
+      insertAtCaret(input, em);
     });
   }
 
@@ -257,10 +364,12 @@ export function createChat({ socket, me }) {
   }
 
   // Photos / GIFs from the device: uploaded to the Mac only.
-  $("fileInput").addEventListener("change", async (e) => {
+  $("fileInput").addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = "";
-    if (!file) return;
+    if (file) sendImage(file);
+  });
+  async function sendImage(file) {
     if (file.size > 15 * 1024 * 1024) return alertInline("That file is too big (max 15 MB).");
     let w = 0,
       h = 0;
@@ -270,7 +379,7 @@ export function createChat({ socket, me }) {
       h = bmp.height;
       bmp.close?.();
     } catch {}
-    closePicker();
+    if (open) closePicker();
     alertInline("Sending…");
     try {
       const r = await fetch(`/api/upload?w=${w}&h=${h}`, { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
@@ -282,7 +391,7 @@ export function createChat({ socket, me }) {
     } catch (err) {
       alertInline(err.message);
     }
-  });
+  }
   function alertInline(text) {
     typingEl.textContent = text;
     clearTimeout(typingTimer);

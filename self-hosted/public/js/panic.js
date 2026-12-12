@@ -24,7 +24,7 @@ export function createPanic({ socket, video }) {
     lastTap = t;
   });
   document.addEventListener("keydown", (e) => {
-    const typing = /input|textarea/i.test(document.activeElement?.tagName || "");
+    const typing = (/input|textarea/i.test(document.activeElement?.tagName || "") || !!document.activeElement?.isContentEditable);
     if (!typing && (e.key === "p" || e.key === "P") && cover.hidden) socket.emit("panic");
     else if (e.key === "Escape" && !cover.hidden) {
       const t = Date.now();

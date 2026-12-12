@@ -17,6 +17,28 @@ function loadHlsJs() {
 
 export function createPlayer(video) {
   let currentId = null;
+  let onTracks = () => {};
+
+  // Show subtitle track i (index into the media's list), or none with -1.
+  function showSubtitle(i) {
+    [...video.textTracks].forEach((tt, n) => (tt.mode = n === i ? "showing" : "disabled"));
+  }
+
+  // Subtitles are <track> elements; everyone picks their own (or none) with the CC button.
+  function setTracks(list) {
+    video.querySelectorAll("track").forEach((t) => t.remove());
+    (list || []).forEach((s, i) => {
+      const t = document.createElement("track");
+      t.kind = "subtitles";
+      t.src = s.src;
+      t.label = s.label || `Subtitles ${i + 1}`;
+      if (s.lang) t.srclang = s.lang;
+      video.appendChild(t);
+    });
+    // Tracks start off; a new <track> can default to "showing" in some browsers.
+    for (const tt of video.textTracks) tt.mode = "disabled";
+    onTracks(list || []);
+  }
 
   function reset() {
     if (hls) {
@@ -25,8 +47,10 @@ export function createPlayer(video) {
     }
     video.srcObject = null;
     video.removeAttribute("src");
+    video.querySelectorAll("track").forEach((t) => t.remove());
     video.load();
     currentId = null;
+    onTracks([]);
   }
 
   async function setSource(media) {
@@ -35,6 +59,7 @@ export function createPlayer(video) {
     reset();
     currentId = media.id;
     video.controls = true;
+    setTracks(media.subtitles);
     if (media.kind === "file") {
       video.src = media.src;
       return;
@@ -52,6 +77,10 @@ export function createPlayer(video) {
           fragLoadingMaxRetry: 8,
           manifestLoadingMaxRetry: 6,
           levelLoadingMaxRetry: 6,
+          // Our subtitles are plain <track> elements; keep hls.js from managing text tracks.
+          subtitleTrackController: null,
+          subtitleStreamController: null,
+          timelineController: null,
         });
         hls.loadSource(media.src);
         hls.attachMedia(video);
@@ -74,5 +103,14 @@ export function createPlayer(video) {
     video.play().catch((e) => e && e.name === "NotAllowedError" && onBlocked && onBlocked());
   }
 
-  return { setSource, setStream, reset, get id() { return currentId; } };
+  return {
+    setSource,
+    setStream,
+    reset,
+    showSubtitle,
+    onTracks: (fn) => (onTracks = fn),
+    get id() {
+      return currentId;
+    },
+  };
 }
