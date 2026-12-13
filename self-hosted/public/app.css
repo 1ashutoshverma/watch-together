@@ -421,8 +421,10 @@ video::cue { background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 1.05em; lin
   /* In portrait the menu lives in the chat strip; the video corner only keeps full screen. */
   .stage-tools [data-menu] { display: none; }
   .full .stage-tools [data-menu] { display: grid; }
-  /* Typing: give the strip's height to messages. */
-  .kb-open .chat-head { display: none; }
+  /* Typing: keep who's here and "typing…" visible, just slimmer, so messages keep most of the room. */
+  .kb-open .chat-head { min-height: 30px; padding-top: 2px; padding-bottom: 2px; }
+  .kb-open .chat-head .icon-btn { width: 28px; height: 28px; }
+  .kb-open .stage { max-height: calc(var(--app-h) - 180px); }
   .card p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .icon-btn { width: 34px; height: 34px; }
   .chat-head { min-height: 42px; padding: 4px 4px 4px 12px; }
