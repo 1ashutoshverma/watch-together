@@ -44,6 +44,8 @@ export default defineConfig({
     // No default side panel: it is enabled per tab by the background script, so the party stays
     // in the tab where you watch instead of following you to every tab.
     externally_connectable: { matches: [landingMatch] },
+    // The slide-out drawer shown over the movie page loads this page in an iframe.
+    web_accessible_resources: [{ resources: ['overlay.html'], matches: ['https://*/*', 'http://*/*'] }],
     ...(env.WXT_EXTENSION_KEY ? { key: env.WXT_EXTENSION_KEY } : {}),
     icons: {
       16: 'icon/16.png',

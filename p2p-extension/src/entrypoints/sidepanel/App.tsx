@@ -19,6 +19,7 @@ import { SettingsScreen } from '../../components/room/SettingsScreen';
 import { EndedScreen, FailureScreen } from '../../components/room/StatusScreens';
 import { Spinner, Toast } from '../../components/ui/primitives';
 import type { ChatItem } from '../../services/room/room-session';
+import { OverlayHost } from '../../services/extension/overlay-host';
 
 export function App() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -90,6 +91,14 @@ function Panel({ prefs, onPrefs }: { prefs: Preferences; onPrefs: (p: Preference
     if (inRoomForTab) void chrome.storage.session.set({ partyTabId: Number(tabId) });
     else void chrome.storage.session.remove('partyTabId');
   }, [inRoomForTab]);
+
+  // The slide-out drawer on the movie page (stays visible in full screen, unlike this panel).
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get('tab');
+    const tabId = raw ? Number(raw) : NaN;
+    const host = new OverlayHost(session, Number.isInteger(tabId) && tabId >= 0 ? tabId : null);
+    return () => host.dispose();
+  }, [session]);
 
   // Keep chat across panel reloads (session storage is in memory and cleared with the browser).
   const roomId = snap.roomId;

@@ -43,6 +43,20 @@ Setup: `npm run worker:dev`, `npm run build`, load `dist/chrome-mv3` unpacked in
 - [ ] Late join: host starts a video before the guest joins. After joining, the guest gets **Watch along** and lands
       at the right time.
 
+## B2. Slide-out drawer over the movie
+
+- [ ] During a party, a small Watch Party tab sits on the right edge of the movie tab. It is not there before the
+      party starts or after it ends.
+- [ ] Click the tab: the drawer slides in over the video (friend's video, your video, camera and mic, chat). Click
+      again: it slides out. The tab stays on screen either way.
+- [ ] Drawer closed and the friend sends a message: the tab shows an unread count, cleared when the drawer opens.
+- [ ] Typing in the drawer chat does not pause the video or toggle full screen (Space, F, K).
+- [ ] YouTube, Netflix and Hotstar full screen (the site's own button or F): the tab is still visible and the drawer
+      opens over the full-screen video; the call keeps going and the drawer does not reload.
+- [ ] A site that puts the bare video in full screen (generic site, native controls): the video still fills the
+      screen and the drawer opens over it.
+- [ ] Mic and camera buttons in the drawer change the call exactly like the side panel's.
+
 ## C. Resilience
 
 - [ ] Reload the guest side panel (right-click → Reload). It reconnects to the same party automatically.
