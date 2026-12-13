@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const EventEmitter = require("events");
 const temp = require("./temp");
+const subtitles = require("./subtitles");
 
 // Prefer formats phones play without re-encoding: H.264 + AAC, max 1080p.
 const formatSelector = [
@@ -158,6 +159,7 @@ async function probeFile(abs) {
     vcodec: v ? v.codec_name : null,
     acodec: a ? a.codec_name : null,
     duration: j.format && j.format.duration ? Number(j.format.duration) : null,
+    streams: j.streams || [],
   };
 }
 
@@ -188,7 +190,7 @@ function createMediaManager({ cookieArgs = () => [], readyTimeoutMs = 90000 } = 
   function startJob() {
     stop();
     const id = crypto.randomBytes(8).toString("hex");
-    current = { id, dir: temp.newJobDir(id), procs: [], filePath: null, gen: ++gen };
+    current = { id, dir: temp.newJobDir(id), procs: [], filePath: null, gen: ++gen, subs: [], subFiles: new Map() };
     return current;
   }
 
@@ -258,7 +260,13 @@ function createMediaManager({ cookieArgs = () => [], readyTimeoutMs = 90000 } = 
     }
     if (job !== current) throw superseded();
     fs.writeFileSync(path.join(job.dir, "info.json"), raw);
-    return pickStreams(JSON.parse(raw));
+    const info = JSON.parse(raw);
+    try {
+      job.subs = subtitles.linkTracks(info);
+    } catch {
+      job.subs = [];
+    }
+    return pickStreams(info);
   }
 
   // 1) yt-dlp's own downloader (fast, chunked, handles cookies/headers) streams each format into ffmpeg.
@@ -321,7 +329,7 @@ function createMediaManager({ cookieArgs = () => [], readyTimeoutMs = 90000 } = 
       try {
         await attempt();
         fs.rmSync(path.join(job.dir, "info.json"), { force: true });
-        return { id: job.id, kind: "hls", src: `/media/${job.id}/index.m3u8`, title: picked.title || "Video", duration: picked.duration, isLive: picked.isLive };
+        return { id: job.id, kind: "hls", src: `/media/${job.id}/index.m3u8`, title: picked.title || "Video", duration: picked.duration, isLive: picked.isLive, subtitles: subtitles.publicList(job.id, job.subs) };
       } catch (e) {
         if (e.superseded || job !== current) throw superseded();
         errText += (e.stderr || "") + "\n";
@@ -340,9 +348,11 @@ function createMediaManager({ cookieArgs = () => [], readyTimeoutMs = 90000 } = 
     if (job !== current) throw Object.assign(new Error("superseded"), { superseded: true });
     const ext = path.extname(abs).toLowerCase();
     const title = path.basename(rel || abs);
+    job.subs = subtitles.localTracks(abs, meta.streams);
+    const subs = subtitles.publicList(job.id, job.subs);
     if ([".mp4", ".m4v", ".mov"].includes(ext) && isH264(meta.vcodec) && (noCodec(meta.acodec) || isAac(meta.acodec))) {
       job.filePath = abs;
-      return { id: job.id, kind: "file", src: `/media/${job.id}/file`, title, duration: meta.duration };
+      return { id: job.id, kind: "file", src: `/media/${job.id}/file`, title, duration: meta.duration, subtitles: subs };
     }
     const hw = await hasVideoToolbox();
     const ff = spawnTracked(job, "ffmpeg", buildFfmpegArgs({ inputs: [{ url: abs }], vcodec: meta.vcodec, acodec: meta.acodec, outDir: job.dir, hw }));
@@ -353,7 +363,7 @@ function createMediaManager({ cookieArgs = () => [], readyTimeoutMs = 90000 } = 
       if (job === current) stop();
       throw new Error("Couldn't open this file.");
     }
-    return { id: job.id, kind: "hls", src: `/media/${job.id}/index.m3u8`, title, duration: meta.duration };
+    return { id: job.id, kind: "hls", src: `/media/${job.id}/index.m3u8`, title, duration: meta.duration, subtitles: subs };
   }
 
   function lookup(id) {
@@ -361,7 +371,22 @@ function createMediaManager({ cookieArgs = () => [], readyTimeoutMs = 90000 } = 
     return { dir: current.dir, filePath: current.filePath };
   }
 
-  return { loadLink, loadFile, stop, lookup, on: ev.on.bind(ev) };
+  // WebVTT for subtitle track n of the current job, made once on first request. Resolves to a path or null.
+  function subtitle(id, n) {
+    const job = current;
+    if (!job || job.id !== id || !job.subs[n]) return Promise.resolve(null);
+    if (!job.subFiles.has(n)) {
+      const out = path.join(job.dir, `sub${n}.vtt`);
+      const p = subtitles.makeVtt(job.subs[n], out).catch(() => {
+        job.subFiles.delete(n);
+        return null;
+      });
+      job.subFiles.set(n, p);
+    }
+    return job.subFiles.get(n);
+  }
+
+  return { loadLink, loadFile, stop, lookup, subtitle, on: ev.on.bind(ev) };
 }
 
 module.exports = { formatSelector, pickStreams, buildFfmpegArgs, cookieHeader, friendlyError, probeFile, createMediaManager };

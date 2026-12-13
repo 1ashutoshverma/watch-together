@@ -15,7 +15,7 @@ export function trackViewport() {
     const top = vv ? vv.offsetTop : 0;
     root.style.setProperty("--app-h", `${Math.round(h)}px`);
     app.style.transform = top ? `translateY(${Math.round(top)}px)` : "";
-    const focused = /input|textarea/i.test(document.activeElement?.tagName || "");
+    const focused = (/input|textarea/i.test(document.activeElement?.tagName || "") || !!document.activeElement?.isContentEditable);
     // Orientation only re-evaluated while not typing: an Android keyboard shrinks the page and would
     // otherwise make a portrait phone look "landscape".
     if (!focused) {
