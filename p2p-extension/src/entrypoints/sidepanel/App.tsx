@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRoomSession } from '../../hooks/useRoomSession';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { RemoteSession } from '../../services/offscreen/remote-session';
 import {
   PENDING_INVITE_STORAGE_KEY,
-  loadActiveRoom,
-  loadChat,
-  saveChat,
   loadPreferences,
   savePreferences,
   clearPendingInvite,
@@ -18,8 +15,7 @@ import { WatchPartyScreen } from '../../components/room/WatchPartyScreen';
 import { SettingsScreen } from '../../components/room/SettingsScreen';
 import { EndedScreen, FailureScreen } from '../../components/room/StatusScreens';
 import { Spinner, Toast } from '../../components/ui/primitives';
-import type { ChatItem } from '../../services/room/room-session';
-import { OverlayHost } from '../../services/extension/overlay-host';
+import type { RoomSnapshot } from '../../services/room/room-session';
 
 export function App() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -33,11 +29,47 @@ export function App() {
       </div>
     );
   }
-  return <Panel prefs={prefs} onPrefs={setPrefs} />;
+  return <Connected prefs={prefs} onPrefs={setPrefs} />;
 }
 
-function Panel({ prefs, onPrefs }: { prefs: Preferences; onPrefs: (p: Preferences) => void }) {
-  const { session, snap } = useRoomSession(prefs);
+/**
+ * The party runs in an offscreen document and keeps going when this panel is closed (closing the
+ * panel is "minimise"); the panel is a view of it. Leave is the only way to end it.
+ */
+function Connected({ prefs, onPrefs }: { prefs: Preferences; onPrefs: (p: Preferences) => void }) {
+  const [session] = useState(() => new RemoteSession(boundTabId()));
+  useEffect(() => () => session.dispose(), [session]);
+  const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  useEffect(() => {
+    if (snap) session.setPreferences(prefs);
+  }, [session, prefs, Boolean(snap)]);
+  if (!snap) {
+    return (
+      <div className="grid h-full place-items-center">
+        <Spinner />
+      </div>
+    );
+  }
+  return <Panel session={session} snap={snap} prefs={prefs} onPrefs={onPrefs} />;
+}
+
+function boundTabId(): number | null {
+  const raw = new URLSearchParams(window.location.search).get('tab');
+  const id = raw ? Number(raw) : NaN;
+  return Number.isInteger(id) && id >= 0 ? id : null;
+}
+
+function Panel({
+  session,
+  snap,
+  prefs,
+  onPrefs,
+}: {
+  session: RemoteSession;
+  snap: RoomSnapshot;
+  prefs: Preferences;
+  onPrefs: (p: Preferences) => void;
+}) {
   const [view, setView] = useState<'main' | 'settings'>('main');
   const [pending, setPending] = useState<PendingInvite | null>(null);
   const inRoomForTab = !['idle', 'ended', 'failed'].includes(snap.phase);
@@ -61,16 +93,10 @@ function Panel({ prefs, onPrefs }: { prefs: Preferences; onPrefs: (p: Preference
     [session],
   );
 
-  // Boot: resume an active party (panel reload) or pick up an invitation from the landing page.
+  // Boot: pick up an invitation from the landing page (a running party continues by itself).
   useEffect(() => {
     void chrome.action.setBadgeText({ text: '' });
     void (async () => {
-      const active = await loadActiveRoom();
-      if (active) {
-        const chat = (await loadChat(active.roomId)) ?? [];
-        void session.resume(active, chat as ChatItem[]);
-        return;
-      }
       await handleInvite(await readPendingInvite());
     })();
     const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
@@ -82,32 +108,6 @@ function Panel({ prefs, onPrefs }: { prefs: Preferences; onPrefs: (p: Preference
     chrome.storage.onChanged.addListener(onChanged);
     return () => chrome.storage.onChanged.removeListener(onChanged);
   }, [session, handleInvite]);
-
-  // Tell the background which tab hosts the party, so the toolbar icon brings you back here
-  // instead of opening a second panel in another tab.
-  useEffect(() => {
-    const tabId = new URLSearchParams(window.location.search).get('tab');
-    if (!tabId) return;
-    if (inRoomForTab) void chrome.storage.session.set({ partyTabId: Number(tabId) });
-    else void chrome.storage.session.remove('partyTabId');
-  }, [inRoomForTab]);
-
-  // The slide-out drawer on the movie page (stays visible in full screen, unlike this panel).
-  useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).get('tab');
-    const tabId = raw ? Number(raw) : NaN;
-    const host = new OverlayHost(session, Number.isInteger(tabId) && tabId >= 0 ? tabId : null);
-    return () => host.dispose();
-  }, [session]);
-
-  // Keep chat across panel reloads (session storage is in memory and cleared with the browser).
-  const roomId = snap.roomId;
-  const chat = snap.chat;
-  const inRoom = !['idle', 'ended', 'failed'].includes(snap.phase);
-  useEffect(() => {
-    const t = setTimeout(() => void saveChat(inRoom ? roomId : null, chat), 300);
-    return () => clearTimeout(t);
-  }, [roomId, chat, inRoom]);
 
   const rememberName = async (name: string) => {
     if (name !== prefs.displayName) onPrefs(await savePreferences({ displayName: name }));

@@ -54,7 +54,7 @@ export function InviteScreen({ snap, onCancel }: { snap: RoomSnapshot; onCancel:
 
       <div className="mt-auto pt-8">
         <p className="mb-3 text-xs leading-relaxed text-muted/80">
-          Keep this panel open. The link stops working when you leave or after 6 hours.
+          You can close this panel: the party keeps running. The link stops working when you leave or after 6 hours.
         </p>
         <Button variant="ghost" onClick={onCancel} className="w-full">
           Cancel watch party

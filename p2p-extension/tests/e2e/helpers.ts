@@ -126,3 +126,19 @@ export function startWorker(extensionId: string, port = 8787): Promise<ChildProc
     void poll();
   });
 }
+
+/**
+ * The party lives in the extension's offscreen document and outlives side panels, so tests that
+ * share a profile start each test from a clean slate: no party, nothing remembered.
+ */
+export async function resetParty(profile: Profile): Promise<void> {
+  const [worker] = profile.context.serviceWorkers();
+  if (!worker) return;
+  await worker.evaluate(async () => {
+    await chrome.offscreen.closeDocument().catch(() => {});
+    await chrome.storage.session.clear();
+  });
+  for (const page of profile.context.pages()) {
+    if (page.url().includes('/sidepanel.html')) await page.close();
+  }
+}

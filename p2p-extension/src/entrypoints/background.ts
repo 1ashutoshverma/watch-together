@@ -2,9 +2,54 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { SIGNALING_URL } from '../config';
 import { externalMessageSchema } from '../services/extension/messages';
 import { savePendingInvite } from '../services/extension/storage';
+import {
+  API_MESSAGE,
+  EVENT_MESSAGE,
+  FORWARDED_METHODS,
+  type ForwardedEvent,
+} from '../services/offscreen/chrome-shim';
+import { ENSURE_SESSION_MESSAGE } from '../services/offscreen/view-protocol';
 
-/** storage.session key the side panel writes while a party is running: the tab it is bound to. */
+/** storage.session key written while a party is running: the tab it is bound to. */
 export const PARTY_TAB_KEY = 'partyTabId';
+const OFFSCREEN_PATH = 'offscreen.html';
+
+/**
+ * The call lives in an offscreen document, so closing the side panel only hides it: the call,
+ * chat and sync keep running until you press Leave. Offscreen documents get no other extension
+ * API than chrome.runtime, so this worker runs their tabs/storage calls and forwards tab events.
+ */
+async function ensureOffscreen(): Promise<void> {
+  if (await chrome.offscreen.hasDocument().catch(() => false)) return;
+  try {
+    await chrome.offscreen.createDocument({
+      url: OFFSCREEN_PATH,
+      reasons: [chrome.offscreen.Reason.WEB_RTC, chrome.offscreen.Reason.USER_MEDIA, chrome.offscreen.Reason.AUDIO_PLAYBACK],
+      justification: 'Keeps the watch party call, chat and playback sync running while the side panel is closed.',
+    });
+  } catch (err) {
+    // Two callers raced: the document exists now.
+    if (!(await chrome.offscreen.hasDocument().catch(() => false))) throw err;
+  }
+}
+
+function forwardEvent(name: ForwardedEvent) {
+  return (...args: unknown[]) => {
+    chrome.runtime.sendMessage({ type: EVENT_MESSAGE, name, args }).catch(() => {
+      /* no offscreen document */
+    });
+  };
+}
+
+async function runForwarded(method: string, args: unknown[]): Promise<unknown> {
+  if (!(FORWARDED_METHODS as readonly string[]).includes(method)) throw new Error(`Not allowed: ${method}`);
+  const path = method.split('.');
+  let owner: unknown = chrome;
+  for (const key of path.slice(0, -1)) owner = (owner as Record<string, unknown>)[key];
+  const fn = (owner as Record<string, ((...a: unknown[]) => unknown) | undefined>)[path.at(-1)!];
+  if (typeof fn !== 'function') throw new Error(`Not available: ${method}`);
+  return await fn.apply(owner, args);
+}
 
 /**
  * Service worker. Deliberately stateless (MV3 workers are suspended when idle):
@@ -16,6 +61,34 @@ export const PARTY_TAB_KEY = 'partyTabId';
  */
 export default defineBackground(() => {
   const landingOrigin = new URL(SIGNALING_URL).origin;
+  const offscreenUrl = chrome.runtime.getURL(`/${OFFSCREEN_PATH}`);
+  const sidePanelUrl = chrome.runtime.getURL('/sidepanel.html');
+
+  chrome.tabs.onRemoved.addListener(forwardEvent('tabs.onRemoved'));
+  chrome.tabs.onUpdated.addListener(forwardEvent('tabs.onUpdated'));
+  chrome.tabs.onActivated.addListener(forwardEvent('tabs.onActivated'));
+  chrome.windows.onFocusChanged.addListener(forwardEvent('windows.onFocusChanged'));
+  chrome.storage.onChanged.addListener(forwardEvent('storage.onChanged'));
+
+  chrome.runtime.onMessage.addListener((raw, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id) return false;
+    const message = raw as { type?: string; method?: string; args?: unknown[] };
+    if (message?.type === API_MESSAGE && sender.url?.startsWith(offscreenUrl)) {
+      runForwarded(String(message.method), Array.isArray(message.args) ? message.args : []).then(
+        (value) => sendResponse({ ok: true, value }),
+        (err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+      );
+      return true;
+    }
+    if (message?.type === ENSURE_SESSION_MESSAGE && sender.url?.startsWith(sidePanelUrl)) {
+      ensureOffscreen().then(
+        () => sendResponse({ ok: true }),
+        (err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+      );
+      return true;
+    }
+    return false;
+  });
 
   // Kept in memory so the click handler can open the panel synchronously (user-gesture rule).
   let partyTabId: number | null = null;

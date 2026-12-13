@@ -81,7 +81,7 @@ export class PlayerBridge implements PlayerControl {
   constructor(
     private readonly api: ChromeLike = chrome,
     private readonly now: () => number = Date.now,
-    private readonly homeTabId: number | null = null,
+    private homeTabId: number | null = null,
   ) {
     void api.permissions?.contains(ALL_SITES).then(
       (v) => {
@@ -107,6 +107,17 @@ export class PlayerBridge implements PlayerControl {
 
   get boundTabId(): number | null {
     return this.homeTabId;
+  }
+
+  /** Binds sync to the tab the side panel was opened on (the call itself runs elsewhere). */
+  setHomeTab(tabId: number | null): void {
+    if (tabId === this.homeTabId) return;
+    this.homeTabId = tabId;
+    // Attached to another tab while unbound (e.g. the active tab at start-up): let it go.
+    if (tabId !== null && this.tabId !== null && this.tabId !== tabId) this.detach();
+    if (tabId !== null && this.pendingTabId !== null && this.pendingTabId !== tabId) this.pendingTabId = null;
+    this.activeTab = null; // re-evaluate the (now bound) tab
+    void this.refreshActiveTab();
   }
 
   /** The tab that matters: the bound tab, or (unbound) the tab the user is looking at. */
@@ -224,6 +235,12 @@ export class PlayerBridge implements PlayerControl {
         if (msg.type === 'hello' && !settled) {
           settled = true;
           clearTimeout(timer);
+          // Bound to another tab while this connection was being made: drop it.
+          if (this.homeTabId !== null && tabId !== this.homeTabId) {
+            port.disconnect();
+            resolve(false);
+            return;
+          }
           this.port = port;
           this.pendingTabId = this.pendingTabId === tabId ? null : this.pendingTabId;
           this.setSnapshot(msg.snapshot);

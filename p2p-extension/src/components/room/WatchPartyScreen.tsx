@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type KeyboardEvent } from 'react';
 import { loadCallHeight, saveCallHeight } from '../../services/extension/storage';
-import type { RoomSession, RoomSnapshot } from '../../services/room/room-session';
+import type { RoomSnapshot } from '../../services/room/room-session';
+import type { RemoteSession } from '../../services/offscreen/remote-session';
 import type { MediaError } from '../../services/media/media-controller';
-import { VideoTile, RemoteAudio } from '../video/VideoTile';
+import { VideoTile } from '../video/VideoTile';
 import { MediaControls } from '../controls/MediaControls';
 import { ChatPanel } from '../chat/ChatPanel';
 import { SyncStrip } from './SyncStrip';
@@ -12,7 +13,7 @@ import { Avatar } from '../ui/primitives';
 
 interface Props {
   snap: RoomSnapshot;
-  session: RoomSession;
+  session: RemoteSession;
   onSettings: () => void;
   onRequestPermission: (device: 'camera' | 'mic') => void;
 }
@@ -31,7 +32,7 @@ export function WatchPartyScreen({ snap, session, onSettings, onRequestPermissio
 
   return (
     <div className="flex h-full flex-col">
-      <RemoteAudio stream={snap.remoteStream} />
+      {/* The friend's audio plays in the offscreen document, so it continues with the panel closed. */}
 
       <header className="flex items-center justify-between px-4 pt-3 pb-2">
         <Logo />

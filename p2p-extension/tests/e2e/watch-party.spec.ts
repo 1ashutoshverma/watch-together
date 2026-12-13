@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
-import { launchProfile, startWorker, type Profile } from './helpers';
+import { launchProfile, resetParty, startWorker, type Profile } from './helpers';
 
 let host: Profile;
 let guest: Profile;
@@ -15,6 +15,11 @@ test.beforeAll(async () => {
   host = await launchProfile('host');
   guest = await launchProfile('guest');
   worker = await startWorker(host.extensionId);
+});
+
+test.beforeEach(async () => {
+  await resetParty(host);
+  await resetParty(guest);
 });
 
 test.afterAll(async () => {
@@ -112,9 +117,18 @@ test('two people connect, chat, toggle devices, sync YouTube and leave', async (
   // Guest is told what the host is watching and opens it.
   const watchAlong = guestPanel.getByRole('button', { name: 'Watch along' }).last();
   await expect(watchAlong).toBeVisible({ timeout: 20_000 });
-  const guestYtPromise = guest.context.waitForEvent('page');
+  const pagesBefore = new Set(guest.context.pages());
   await watchAlong.click();
-  const guestYt = await guestYtPromise;
+  // The friend's party is bound to the tab where they opened the invitation (if Chrome opened the
+  // side panel there), otherwise the video opens in a new tab.
+  let found: Page | undefined;
+  await expect
+    .poll(() => {
+      found = guest.context.pages().find((p) => /watch\?v=dQw4w9WgXcQ/.test(p.url()) && (p === landing || !pagesBefore.has(p)));
+      return Boolean(found);
+    }, { timeout: 20_000 })
+    .toBe(true);
+  const guestYt = found!;
   if (process.env.E2E_DEBUG) {
     guestYt.on('framenavigated', (f) => f === guestYt.mainFrame() && console.log('[guestYt nav]', f.url()));
     guestYt.on('console', (m) => console.log('[guestYt console]', m.text()));
@@ -237,10 +251,16 @@ test('syncs a Hotstar title (each person on their own account)', async () => {
 
   const watchAlong = guestPanel.getByRole('button', { name: 'Watch along' }).last();
   await expect(guestPanel.getByText('Alex is watching on Hotstar.')).toBeVisible({ timeout: 20_000 });
-  const guestTvPromise = guest.context.waitForEvent('page');
   await watchAlong.click();
-  const guestTv = await guestTvPromise;
-  await guestTv.waitForURL(/hotstar\.com\/in\/shows\/test-show/);
+  // Opens in the tab the friend's party is synced with, or in a new tab.
+  let foundTv: Page | undefined;
+  await expect
+    .poll(() => {
+      foundTv = guest.context.pages().find((p) => /hotstar\.com\/in\/shows\/test-show/.test(p.url()));
+      return Boolean(foundTv);
+    }, { timeout: 20_000 })
+    .toBe(true);
+  const guestTv = foundTv!;
   await guestTv.goto(guestTv.url()); // route the extension-created tab's first load (see YouTube test)
   await guestTv.waitForSelector('video', { state: 'attached' });
 

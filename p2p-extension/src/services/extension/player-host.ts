@@ -6,6 +6,7 @@
 import type { Html5VideoAdapter } from '../../adapters/base-adapter';
 import { anySiteForUrl, sameSite, shareableUrl } from '../../adapters/sites';
 import { PLAYER_PORT_NAME, panelToPlayerSchema, type PlayerToPanel } from './messages';
+import { CONNECT_ME_MESSAGE } from '../offscreen/chrome-shim';
 
 interface ContentContext {
   onInvalidated(cb: () => void): void;
@@ -39,6 +40,23 @@ export function runPlayerHost(
     if (port.name !== PLAYER_PORT_NAME || port.sender?.id !== chrome.runtime.id) return;
     // Generic sites inject into every frame; only the frame that holds the video answers.
     if (options.onlyWithVideo && !adapter.getPlaybackState()) return;
+    serve(port);
+  };
+
+  // The call runs in an offscreen document, which cannot open a Port to a tab: it asks us (through
+  // the background worker) to connect to it instead.
+  const onRuntimeMessage = (message: unknown, sender: chrome.runtime.MessageSender, sendResponse: (r: unknown) => void) => {
+    const m = message as { type?: string; name?: string; nonce?: string };
+    if (sender.id !== chrome.runtime.id || m?.type !== CONNECT_ME_MESSAGE || m.name !== PLAYER_PORT_NAME) return false;
+    if (typeof m.nonce !== 'string' || !/^[\w-]{8,64}$/.test(m.nonce)) return false;
+    if (options.onlyWithVideo && !adapter.getPlaybackState()) return false;
+    serve(chrome.runtime.connect({ name: `${PLAYER_PORT_NAME}#${m.nonce}` }));
+    sendResponse({ ok: true });
+    return false;
+  };
+  chrome.runtime.onMessage.addListener(onRuntimeMessage);
+
+  const serve = (port: chrome.runtime.Port) => {
     ports.add(port);
     port.postMessage({ type: 'hello', snapshot: adapter.getPlaybackState() } satisfies PlayerToPanel);
     port.onMessage.addListener((raw: unknown) => {
@@ -87,6 +105,7 @@ export function runPlayerHost(
   ctx.onInvalidated(() => {
     clearInterval(stateTimer);
     chrome.runtime.onConnect.removeListener(onConnect);
+    chrome.runtime.onMessage.removeListener(onRuntimeMessage);
     adapter.destroy();
   });
 }

@@ -37,15 +37,14 @@ export default defineConfig({
     description:
       'Watch YouTube together with a friend. Peer-to-peer video call, chat and synced playback. No accounts.',
     minimum_chrome_version: '116',
-    permissions: ['sidePanel', 'storage', 'scripting'],
+    // offscreen: the call runs in an offscreen document, so closing the side panel does not end it.
+    permissions: ['sidePanel', 'storage', 'scripting', 'offscreen'],
     // Other websites are enabled one at a time, at the user's request ("Use current tab").
     optional_host_permissions: ['https://*/*', 'http://*/*'],
     action: { default_title: 'Open Watch Party' },
     // No default side panel: it is enabled per tab by the background script, so the party stays
     // in the tab where you watch instead of following you to every tab.
     externally_connectable: { matches: [landingMatch] },
-    // The slide-out drawer shown over the movie page loads this page in an iframe.
-    web_accessible_resources: [{ resources: ['overlay.html'], matches: ['https://*/*', 'http://*/*'] }],
     ...(env.WXT_EXTENSION_KEY ? { key: env.WXT_EXTENSION_KEY } : {}),
     icons: {
       16: 'icon/16.png',

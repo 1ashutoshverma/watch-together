@@ -6,8 +6,8 @@ Media, chat and playback sync go directly between the two browsers over WebRTC. 
 introduces the two browsers to each other and then stays out of the way.
 
 - No accounts, no database, no media server.
-- A slide-out drawer on the movie page (a tab on the right edge) brings the call and chat over the video, even in
-  full screen, and slides away again with one click.
+- Closing the side panel only minimises it: the call, chat and sync keep running until you press Leave. Reopen it
+  from the toolbar icon.
 - Camera and microphone are off by default and can be switched on or off at any time without dropping the call.
 - The invitation is a single link that works in WhatsApp, Telegram, Discord or any other messaging app.
 
@@ -51,8 +51,7 @@ introduces the two browsers to each other and then stays out of the way.
 
 | Decision | Why |
 | --- | --- |
-| Side panel owns the WebSocket and the `RTCPeerConnection` | MV3 service workers are suspended when idle. The side panel is the long-lived context during a party; the background worker stays stateless. |
-| Slide-out drawer mirrors the side panel instead of hosting the call | Chrome hides the side panel in full screen and it cannot float over the page. The drawer (an extension page in an iframe on the movie page) gets room state and actions over a runtime Port and the call video over a local loopback `RTCPeerConnection`; the call and its audio stay in the side panel. In full screen the drawer is moved into the full-screen element with `moveBefore()` (no iframe reload). |
+| Offscreen document owns the WebSocket and the `RTCPeerConnection`; the side panel is a view | Closing a side panel destroys its page, which used to end the call for both people. The offscreen document keeps running; the panel gets the room snapshot over a runtime Port, calls session methods remotely and receives the call video over a local loopback `RTCPeerConnection`. Offscreen documents only get `chrome.runtime`, so the background worker runs their tabs/storage calls and tab content scripts connect to them directly. |
 | Transceivers negotiated up front, tracks added with `replaceTrack()` | The call connects with both cameras off, and toggling devices never renegotiates or reconnects. |
 | Mute (`track.enabled = false`) is separate from off (track stopped) | Mute is instant and keeps the device; off releases the camera/mic so the hardware light turns off. |
 | Perfect negotiation (host impolite, guest polite) | ICE restarts and simultaneous offers resolve without races. |
@@ -84,8 +83,7 @@ p2p-extension/
 │   ├── entrypoints/
 │   │   ├── background.ts       stateless service worker: panel behaviour, landing-page bridge
 │   │   ├── sidepanel/          the app (React)
-│   │   ├── overlay/            the slide-out drawer's content (iframe on the movie page)
-│   │   ├── drawer.content.ts   slide-out drawer on the movie page (tab button, full-screen handling)
+│   │   ├── offscreen/          the party itself (call, chat, sync); keeps running with the panel closed
 │   │   ├── permissions/        one-time camera/mic permission page (side panels cannot prompt)
 │   │   ├── youtube.content.ts  YouTube player bridge
 │   │   ├── streaming.content.ts Netflix/Hotstar/Prime/JioCinema/SonyLIV/ZEE5 player bridge

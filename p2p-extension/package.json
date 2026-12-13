@@ -1,6 +1,6 @@
 {
   "name": "watch-party",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "description": "Peer-to-peer watch party Chrome extension with Cloudflare Durable Object signaling",
