@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "start2": "TUNNEL=lhr node server.js",
     "test": "node --test test/*.test.js",
     "local": "NO_TUNNEL=1 node server.js",
     "profiles": "node scripts/profiles.js"

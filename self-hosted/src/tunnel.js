@@ -1,15 +1,39 @@
 const { spawn } = require("child_process");
 
-function parseTunnelUrl(line) {
-  const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i.exec(String(line || ""));
+const PROVIDERS = {
+  cloudflare: {
+    name: "cloudflared",
+    install: "brew install cloudflared",
+    urlRe: /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i,
+    command: (port) => ["cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`]],
+  },
+  // localhost.run: plain ssh, no install or signup. Its free URL rotates now and then.
+  lhr: {
+    name: "ssh (localhost.run)",
+    install: "ssh must be on your PATH",
+    urlRe: /https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.lhr\.life/i,
+    command: (port) => [
+      "ssh",
+      ["-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30", "-o", "ExitOnForwardFailure=yes", "-R", `80:127.0.0.1:${port}`, "nokey@localhost.run"],
+    ],
+  },
+};
+
+function getProvider(name) {
+  return PROVIDERS[name] || PROVIDERS.cloudflare;
+}
+
+function parseTunnelUrl(line, provider = "cloudflare") {
+  const m = getProvider(provider).urlRe.exec(String(line || ""));
   return m ? m[0] : null;
 }
 
 // Quick tunnels are flaky: creation can fail or hang, and the process can die later.
 // Retry until a URL appears; if a tunnel dies after working, start a fresh one (new URL).
-// onUrl(url) gets each new URL; onUrl(null) means cloudflared isn't installed.
-// onStatus(msg) reports retries.
-function startTunnel(port, onUrl, onStatus = () => {}, { maxAttempts = 6, startTimeoutMs = 30000 } = {}) {
+// onUrl(url) gets each new URL; onUrl(null) means the tunnel program isn't installed.
+// onStatus(msg) reports retries. provider: "cloudflare" (default) or "lhr" (localhost.run).
+function startTunnel(port, onUrl, onStatus = () => {}, { maxAttempts = 6, startTimeoutMs = 30000, provider = "cloudflare" } = {}) {
+  const prov = getProvider(provider);
   let current = null;
   let stopped = false;
   let attempt = 0;
@@ -17,9 +41,12 @@ function startTunnel(port, onUrl, onStatus = () => {}, { maxAttempts = 6, startT
   function launch() {
     if (stopped) return;
     attempt++;
-    const p = spawn("cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`], { stdio: ["ignore", "pipe", "pipe"] });
+    const [cmd, args] = prov.command(port);
+    // stdin stays open: ssh ends the localhost.run session if stdin closes.
+    const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
     current = p;
     let found = false;
+    let lastUrl = null;
     let lastErr = "";
     let retried = false;
 
@@ -46,10 +73,11 @@ function startTunnel(port, onUrl, onStatus = () => {}, { maxAttempts = 6, startT
       const s = d.toString();
       const err = /\bERR\b.*$/m.exec(s);
       if (err) lastErr = err[0].slice(0, 200);
-      if (found) return;
-      const url = parseTunnelUrl(s);
-      if (url) {
+      const url = parseTunnelUrl(s, provider);
+      // localhost.run can rotate to a new URL mid-session: report each new one.
+      if (url && url !== lastUrl) {
         found = true;
+        lastUrl = url;
         clearTimeout(timer);
         onUrl(url);
       }
@@ -61,7 +89,7 @@ function startTunnel(port, onUrl, onStatus = () => {}, { maxAttempts = 6, startT
       clearTimeout(timer);
       onUrl(null);
     });
-    p.on("exit", (code) => retry(`cloudflared exited${code != null ? " with code " + code : ""}`));
+    p.on("exit", (code) => retry(`${prov.name} exited${code != null ? " with code " + code : ""}`));
   }
 
   launch();
@@ -75,4 +103,4 @@ function startTunnel(port, onUrl, onStatus = () => {}, { maxAttempts = 6, startT
   };
 }
 
-module.exports = { parseTunnelUrl, startTunnel };
+module.exports = { parseTunnelUrl, startTunnel, getProvider };

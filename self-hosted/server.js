@@ -2,7 +2,7 @@ const { spawn } = require("child_process");
 const qrcode = require("qrcode-terminal");
 const { loadConfig } = require("./src/config");
 const { createServer } = require("./src/app");
-const { startTunnel } = require("./src/tunnel");
+const { startTunnel, getProvider } = require("./src/tunnel");
 const temp = require("./src/media/temp");
 
 const config = loadConfig();
@@ -51,14 +51,15 @@ function onListening() {
   }
 
   if (config.noTunnel) return console.log("  Tunnel off (NO_TUNNEL=1)\n");
-  console.log("  Starting secure tunnel…");
+  const prov = getProvider(config.tunnel);
+  console.log(`  Starting secure tunnel (${prov.name})…`);
   children.push(
     startTunnel(config.port, (url) => {
-      if (!url) return console.log("  Couldn't start cloudflared. Install it: brew install cloudflared");
+      if (!url) return console.log(`  Couldn't start ${prov.name}. ${prov.install}`);
       console.log(`\n  Open on both phones:  ${url}\n`);
       qrcode.generate(url, { small: true });
       console.log("  Press Ctrl+C to stop. Temp files are deleted on exit.\n");
-    }, (msg) => console.log(`  ${msg}`))
+    }, (msg) => console.log(`  ${msg}`), { provider: config.tunnel })
   );
 }
 
